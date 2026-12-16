@@ -1,0 +1,66 @@
+name: Build WallpaperLoader deb
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install toolchain (ldid / dpkg)
+        run: |
+          set -e
+          brew install ldid dpkg
+
+      - name: Setup Theos
+        run: |
+          set -e
+          if [ ! -d /opt/theos/.git ]; then
+            git clone --recursive https://github.com/theos/theos.git /opt/theos
+          fi
+          echo "THEOS=/opt/theos" >> $GITHUB_ENV
+          echo "THEOS_PACKAGE_SCHEME=rootless" >> $GITHUB_ENV
+
+      - name: Build rootless deb (arm64 + arm64e)
+        working-directory: WallpaperLoader
+        run: |
+          set -o pipefail
+          make package FINALPACKAGE=1 2>&1 | tee build_log.txt
+          echo "===== ERROR LINES ====="
+          grep -E "error:" build_log.txt || echo "(no error: lines)"
+          echo "======================="
+
+      - name: Upload build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: wallpaper-build-log
+          path: WallpaperLoader/build_log.txt
+          retention-days: 7
+
+      - name: List deb package
+        working-directory: WallpaperLoader
+        run: |
+          ls -la packages/
+          for d in packages/*.deb; do dpkg-deb -c "$d"; done
+
+      - name: Upload deb artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: WallpaperLoader-1.0.1-deb
+          path: WallpaperLoader/packages/*.deb
+          if-no-files-found: error
+          retention-days: 30
