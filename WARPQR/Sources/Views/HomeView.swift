@@ -5,6 +5,7 @@ struct HomeView: View {
     @State private var activeSheet: HomeSheet?
     @AppStorage("nodeCount") private var nodeCount: Int = 8
     @AppStorage("probeTimeout") private var probeTimeout: Double = 2.5
+    @AppStorage("deepProbe") private var deepProbe: Bool = false
 
     private enum HomeSheet: String, Identifiable {
         case settings
@@ -141,7 +142,7 @@ struct HomeView: View {
             .buttonStyle(.borderedProminent)
             .disabled(app.identities.isEmpty)
 
-            Text("节点数量 \(nodeCount) 个 · 单点超时 \(String(format: "%.1f", probeTimeout)) 秒")
+            Text("节点数量 \(nodeCount) 个 · 单点超时 \(String(format: "%.1f", probeTimeout)) 秒 · \(deepProbe ? "深度测速（约 235 个入口）" : "标准测速（约 55 个入口）")")
                 .font(.footnote).foregroundColor(.secondary)
         }
         .card()

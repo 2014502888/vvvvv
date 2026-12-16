@@ -11,6 +11,8 @@ final class AppState: ObservableObject {
     @Published var probeDone = 0
     @Published var probeSuccessCount = 0
     @Published var probeLogs: [String] = []
+    /// 本次测速是否为深度模式（仅用于界面提示）
+    @Published var probeIsDeep = false
     /// 每个身份各自保存自己的测速结果，互不串用
     @Published private var resultsByID: [UUID: [NodeResult]] = [:]
     @Published var alertMessage: String?
@@ -85,6 +87,9 @@ final class AppState: ObservableObject {
         let timeout = max(0.5, min(5.0, defaults.object(forKey: "probeTimeout") as? Double ?? 2.5))
         let concurrencyRaw = defaults.object(forKey: "concurrency") as? Int ?? 24
         let concurrency = max(4, min(64, concurrencyRaw))
+        let deep = defaults.bool(forKey: "deepProbe")
+        // 深度模式候选多，自动把并发抬到至少 48，避免耗时过长
+        let effectiveConcurrency = deep ? max(concurrency, 48) : concurrency
         let identityNumber = currentIndex + 1
         let snapshot = identity
         let identityID = snapshot.id
@@ -94,20 +99,21 @@ final class AppState: ObservableObject {
         probeTotal = 0
         probeDone = 0
         probeSuccessCount = 0
+        probeIsDeep = deep
         isProbing = true
         showProbeFlow = true
         let flag = CancelFlag()
         cancelFlag = flag
 
         Task.detached(priority: .userInitiated) { [weak self] in
-            let candidates = EndpointCatalog.candidates()
+            let candidates = EndpointCatalog.candidates(deep: deep)
             await MainActor.run { self?.probeTotal = candidates.count }
 
             let found = ProbeEngine.run(
                 candidates: candidates,
                 identity: snapshot,
                 timeout: timeout,
-                concurrency: concurrency,
+                concurrency: effectiveConcurrency,
                 cancel: flag
             ) { done, item in
                 Task { @MainActor [weak self] in
@@ -127,6 +133,7 @@ final class AppState: ObservableObject {
             await MainActor.run { [weak self] in
                 guard let self else { return }
                 self.isProbing = false
+                self.probeIsDeep = false
                 self.cancelFlag = nil
                 if flag.isCancelled {
                     self.showProbeFlow = false

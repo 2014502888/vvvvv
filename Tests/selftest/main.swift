@@ -107,6 +107,15 @@ let uri = NodeBuilder.makeURI(identity: identity, host: "8.39.204.39", port: 880
 check("uri", actual: uri,
       expected: "wireguard://GJ1YZm9uYUJsYXN0ZXJwcml2YXRla2V5MTIzNDU2Nzg%3D@8.39.204.39:880?publickey=bmXOC%2BF1FxEMF9dyiK2H5/1SUtzH0JuVo51h2wPfgyo%3D&address=172.16.0.2/32&reserved=210,218,211&mtu=1280#WARP-1-01%208.39.204.39%3A880")
 
+// 候选入口池：标准 / 深度两种模式，数量与去重检查
+let stdCandidates = EndpointCatalog.candidates(deep: false)
+let deepCandidates = EndpointCatalog.candidates(deep: true)
+print("standard candidates: \(stdCandidates.count), deep candidates: \(deepCandidates.count)")
+check("catalog_standard_count", actual: (stdCandidates.count >= 50 && stdCandidates.count <= 60) ? "ok" : "bad(\(stdCandidates.count))", expected: "ok")
+check("catalog_deep_count", actual: (deepCandidates.count >= 220 && deepCandidates.count <= 240) ? "ok" : "bad(\(deepCandidates.count))", expected: "ok")
+check("catalog_standard_unique", actual: "\(Set(stdCandidates.map { $0.id }).count)", expected: "\(stdCandidates.count)")
+check("catalog_deep_unique", actual: "\(Set(deepCandidates.map { $0.id }).count)", expected: "\(deepCandidates.count)")
+
 // 二维码渲染 + Vision 解码校验
 if let cg = QRCodeRenderer.makeCGImage(from: uri) {
     let request = VNDetectBarcodesRequest()

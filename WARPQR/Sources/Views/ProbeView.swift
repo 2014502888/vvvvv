@@ -15,6 +15,9 @@ struct ProbeView: View {
                 .foregroundColor(.accentColor)
 
             Text("正在测速").font(.title2).fontWeight(.bold)
+            if app.probeIsDeep {
+                Text("深度测速模式").font(.footnote).foregroundColor(.secondary)
+            }
 
             Text("\(app.probeDone) / \(total)")
                 .font(.system(size: 40, weight: .bold, design: .rounded))

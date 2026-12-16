@@ -47,6 +47,7 @@ jobs:
             WARPQR/Sources/Crypto/Blake2s.swift \
             WARPQR/Sources/Crypto/WireGuardHandshake.swift \
             WARPQR/Sources/Models.swift \
+            WARPQR/Sources/Net/EndpointCatalog.swift \
             WARPQR/Sources/Node/NodeBuilder.swift \
             WARPQR/Sources/Node/QRCodeRenderer.swift
           /tmp/selftest/selftest

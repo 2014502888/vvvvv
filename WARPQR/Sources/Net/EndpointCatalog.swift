@@ -21,8 +21,14 @@ enum EndpointCatalog {
         "162.159.195.246:987", "162.159.192.82:2408", "162.159.192.53:987"
     ]
 
-    /// 和 Windows 工具一致：固定种子 + 每个网段随机 2 个 IP:端口，共约 55 个候选。
-    static func candidates() -> [Endpoint] {
+    static let deepIPsPerNetwork = 14
+
+    /// 标准测速：固定种子 + 每个网段随机 2 个 IP:端口，共约 55 个候选。
+    static func candidates() -> [Endpoint] { candidates(deep: false) }
+
+    /// deep = true 为深度测速：每个网段随机 14 个不重复 IP（端口按端口表轮换，覆盖更多端口组合），
+    /// 加上固定种子共约 235 个候选，更容易碰到路由更近、延迟更低的入口。
+    static func candidates(deep: Bool) -> [Endpoint] {
         var result: [Endpoint] = []
         var seen = Set<String>()
         func add(_ host: String, _ port: UInt16) {
@@ -33,10 +39,24 @@ enum EndpointCatalog {
         for seed in seeds {
             if let ep = Endpoint.parse(seed) { add(ep.host, ep.port) }
         }
-        for net in networks {
-            for _ in 0..<2 {
-                let ip = "\(net).\(Int.random(in: 1...254))"
-                if let port = ports.randomElement() { add(ip, port) }
+        for (netIndex, net) in networks.enumerated() {
+            if deep {
+                var hosts = Set<String>()
+                var attempts = 0
+                while hosts.count < deepIPsPerNetwork && attempts < deepIPsPerNetwork * 4 {
+                    attempts += 1
+                    hosts.insert("\(net).\(Int.random(in: 1...254))")
+                }
+                let offset = Int.random(in: 0..<ports.count)
+                for (i, host) in hosts.sorted().enumerated() {
+                    let port = ports[(netIndex * deepIPsPerNetwork + i + offset) % ports.count]
+                    add(host, port)
+                }
+            } else {
+                for _ in 0..<2 {
+                    let ip = "\(net).\(Int.random(in: 1...254))"
+                    if let port = ports.randomElement() { add(ip, port) }
+                }
             }
         }
         return result
