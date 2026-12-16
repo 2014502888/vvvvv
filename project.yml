@@ -1,0 +1,25 @@
+name: WARPQR
+options:
+  bundleIdPrefix: com.warpqr
+  deploymentTarget:
+    iOS: "15.0"
+  createIntermediateGroups: true
+targets:
+  WARPQR:
+    type: application
+    platform: iOS
+    sources:
+      - path: WARPQR
+        excludes:
+          - "Info.plist"
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.warpqr.vvvvv
+        PRODUCT_NAME: WARPQR
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        INFOPLIST_FILE: WARPQR/Info.plist
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SWIFT_VERSION: "5.0"
+        IPHONEOS_DEPLOYMENT_TARGET: "15.0"
