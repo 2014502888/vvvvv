@@ -11,8 +11,8 @@ final class AppState: ObservableObject {
     @Published var probeDone = 0
     @Published var probeSuccessCount = 0
     @Published var probeLogs: [String] = []
-    @Published var results: [NodeResult] = []
-    @Published var resultsTitle = ""
+    /// 每个身份各自保存自己的测速结果，互不串用
+    @Published private var resultsByID: [UUID: [NodeResult]] = [:]
     @Published var alertMessage: String?
     @Published var toastMessage: String?
 
@@ -25,6 +25,16 @@ final class AppState: ObservableObject {
     var currentIdentity: WARPIdentity? {
         guard identities.indices.contains(currentIndex) else { return nil }
         return identities[currentIndex]
+    }
+
+    /// 当前身份自己的测速结果（没测过就是空，不会显示别的身份的结果）
+    var results: [NodeResult] {
+        guard let id = currentIdentity?.id else { return [] }
+        return resultsByID[id] ?? []
+    }
+
+    var resultsTitle: String {
+        results.isEmpty ? "" : "身份 #\(currentIndex + 1) · \(results.count) 个节点"
     }
 
     func addIdentity(_ identity: WARPIdentity) {
@@ -46,7 +56,13 @@ final class AppState: ObservableObject {
         } else if currentIndex >= identities.count {
             currentIndex = identities.count - 1
         }
+        pruneResults()
         IdentityStore.shared.save(identities)
+    }
+
+    private func pruneResults() {
+        let alive = Set(identities.map { $0.id })
+        resultsByID = resultsByID.filter { alive.contains($0.key) }
     }
 
     func showToast(_ text: String) {
@@ -71,9 +87,9 @@ final class AppState: ObservableObject {
         let concurrency = max(4, min(64, concurrencyRaw))
         let identityNumber = currentIndex + 1
         let snapshot = identity
+        let identityID = snapshot.id
 
-        results = []
-        resultsTitle = ""
+        resultsByID[identityID] = nil
         probeLogs = []
         probeTotal = 0
         probeDone = 0
@@ -122,8 +138,7 @@ final class AppState: ObservableObject {
                     return
                 }
                 let nodes = NodeBuilder.makeNodes(identity: snapshot, identityNumber: identityNumber, probeResults: found, count: nodeCount)
-                self.results = nodes
-                self.resultsTitle = "身份 #\(identityNumber) · \(nodes.count) 个节点"
+                self.resultsByID[identityID] = nodes
             }
         }
     }

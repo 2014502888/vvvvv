@@ -153,7 +153,7 @@ struct HomeView: View {
                 Image(systemName: "qrcode").font(.title3)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("查看上次结果").fontWeight(.medium)
-                    Text("\(app.results.count) 个节点二维码").font(.caption).foregroundColor(.secondary)
+                    Text(app.resultsTitle).font(.caption).foregroundColor(.secondary)
                 }
                 Spacer()
                 Image(systemName: "chevron.right").font(.footnote).foregroundColor(.secondary)

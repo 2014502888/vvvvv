@@ -100,6 +100,11 @@ struct ResultPage: View {
                     Text("\(node.address) · \(node.rttText)")
                         .font(.subheadline)
                         .foregroundColor(.secondary)
+                    if let id = app.currentIdentity {
+                        Text("身份 #\(app.currentIndex + 1) · IPv4 \(id.ipv4) · Reserved \(id.reservedText)")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
                 }
 
                 Text(node.uri)
