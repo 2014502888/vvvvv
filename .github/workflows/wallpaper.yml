@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 45
     steps:
       - name: Checkout
@@ -28,10 +28,11 @@ jobs:
       - name: Setup Theos
         run: |
           set -e
-          if [ ! -d /opt/theos/.git ]; then
-            git clone --recursive https://github.com/theos/theos.git /opt/theos
+          THEOS_DIR="$HOME/theos"
+          if [ ! -d "$THEOS_DIR/.git" ]; then
+            git clone --recursive https://github.com/theos/theos.git "$THEOS_DIR"
           fi
-          echo "THEOS=/opt/theos" >> $GITHUB_ENV
+          echo "THEOS=$THEOS_DIR" >> $GITHUB_ENV
           echo "THEOS_PACKAGE_SCHEME=rootless" >> $GITHUB_ENV
 
       - name: Build rootless deb (arm64 + arm64e)
