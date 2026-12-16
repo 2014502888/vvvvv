@@ -1,6 +1,7 @@
 import Foundation
 import CryptoKit
 import Darwin
+import Vision
 
 // WARPQR 自检：用 Python（hashlib / cryptography，和 Windows 工具同一套实现）生成的固定向量，
 // 校验纯 Swift 的 BLAKE2s、HMAC-BLAKE2s、KDF 和完整 WireGuard 握手包。
@@ -105,6 +106,24 @@ var identity = WARPIdentity(
 let uri = NodeBuilder.makeURI(identity: identity, host: "8.39.204.39", port: 880, name: "WARP-1-01 8.39.204.39:880")
 check("uri", actual: uri,
       expected: "wireguard://GJ1YZm9uYUJsYXN0ZXJwcml2YXRla2V5MTIzNDU2Nzg%3D@8.39.204.39:880?publickey=bmXOC%2BF1FxEMF9dyiK2H5/1SUtzH0JuVo51h2wPfgyo%3D&address=172.16.0.2/32&reserved=210,218,211&mtu=1280#WARP-1-01%208.39.204.39%3A880")
+
+// 二维码渲染 + Vision 解码校验
+if let cg = QRCodeRenderer.makeCGImage(from: uri) {
+    let request = VNDetectBarcodesRequest()
+    request.symbologies = [.qr]
+    let handler = VNImageRequestHandler(cgImage: cg, options: [:])
+    do {
+        try handler.perform([request])
+        let decoded = request.results?.first?.payloadStringValue ?? "<nil>"
+        check("qr_decode", actual: decoded, expected: uri)
+    } catch {
+        print("FAIL qr_decode threw \(error)")
+        failures += 1
+    }
+} else {
+    print("FAIL qr generate returned nil")
+    failures += 1
+}
 
 if failures > 0 {
     print("SELFTEST FAILED: \(failures)")
