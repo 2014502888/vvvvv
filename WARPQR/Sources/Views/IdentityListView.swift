@@ -39,18 +39,15 @@ struct IdentityListView: View {
         }
         .navigationTitle("身份管理")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar { toolbarContent }
+        .toolbar {
+            ToolbarItem(placement: .navigationBarTrailing) {
+                if showsDoneButton {
+                    Button("完成") { presentationMode.wrappedValue.dismiss() }
+                }
+            }
+        }
         .sheet(isPresented: $showBatch) {
             BatchRegisterView().environmentObject(app)
-        }
-    }
-
-    @ToolbarContentBuilder
-    private var toolbarContent: some ToolbarContent {
-        if showsDoneButton {
-            ToolbarItem(placement: .navigationBarTrailing) {
-                Button("完成") { presentationMode.wrappedValue.dismiss() }
-            }
         }
     }
 
