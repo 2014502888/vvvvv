@@ -3,6 +3,9 @@ name: Build WallpaperLoader deb
 on:
   push:
     branches: [ main, master ]
+    paths:
+      - 'WallpaperLoader/**'
+      - '.github/workflows/wallpaper.yml'
   workflow_dispatch:
 
 permissions:
@@ -51,6 +54,30 @@ jobs:
           echo "===== ERROR LINES ====="
           grep -E "error:" build_log.txt || echo "(no error: lines)"
           echo "======================="
+
+      # Theos 的 rootless scheme 会把包架构强制写成 iphoneos-arm64，
+      # 但设备 dpkg 架构是 iphoneos-arm64e（装 arm64 包会报 does not match system 被拒），
+      # 所以解包改 control 的 Architecture 后再重新打包，并校验 dylib 是双切片。
+      - name: Repack deb with Architecture iphoneos-arm64e
+        working-directory: WallpaperLoader
+        run: |
+          set -e
+          src=$(ls packages/*.deb | head -1)
+          echo "built package: $src"
+          rm -rf /tmp/wl_deb
+          dpkg-deb -R "$src" /tmp/wl_deb
+          perl -pi -e 's/^Architecture: .*/Architecture: iphoneos-arm64e/' /tmp/wl_deb/DEBIAN/control
+          grep -E '^(Package|Version|Architecture):' /tmp/wl_deb/DEBIAN/control
+          dylib=/tmp/wl_deb/var/jb/Library/MobileSubstrate/DynamicLibraries/WallpaperLoader.dylib
+          ls -la "$dylib"
+          info=$(lipo -info "$dylib")
+          echo "$info"
+          echo "$info" | grep -q 'arm64e' || { echo "ERROR: arm64e slice missing"; exit 1; }
+          pkg=$(awk '/^Package:/{print $2}' /tmp/wl_deb/DEBIAN/control)
+          ver=$(awk '/^Version:/{print $2}' /tmp/wl_deb/DEBIAN/control)
+          rm -f packages/*.deb
+          dpkg-deb -b /tmp/wl_deb "packages/${pkg}_${ver}_iphoneos-arm64e.deb"
+          ls -la packages/
 
       - name: Upload build log on failure
         if: failure()
