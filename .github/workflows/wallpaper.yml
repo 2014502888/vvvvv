@@ -14,7 +14,8 @@ concurrency:
 
 jobs:
   build:
-    runs-on: macos-15-intel
+    # intel 机池的 Homebrew 已停止提供瓶装包（ldid/dpkg 装不上），改用 arm64 机池
+    runs-on: macos-15
     timeout-minutes: 45
     steps:
       - name: Checkout
@@ -25,15 +26,22 @@ jobs:
           set -e
           brew install ldid dpkg
 
-      - name: Setup Theos
+      - name: Setup Theos + iPhoneOS 16.5 SDK
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -e
           THEOS_DIR="$HOME/theos"
           if [ ! -d "$THEOS_DIR/.git" ]; then
             git clone --recursive https://github.com/theos/theos.git "$THEOS_DIR"
           fi
+          export THEOS="$THEOS_DIR"
           echo "THEOS=$THEOS_DIR" >> $GITHUB_ENV
           echo "THEOS_PACKAGE_SCHEME=rootless" >> $GITHUB_ENV
+          if [ ! -d "$THEOS_DIR/sdks/iPhoneOS16.5.sdk" ]; then
+            "$THEOS_DIR/bin/install-sdk" 16.5
+          fi
+          ls -la "$THEOS_DIR/sdks"
 
       - name: Build rootless deb (arm64 + arm64e)
         working-directory: WallpaperLoader
