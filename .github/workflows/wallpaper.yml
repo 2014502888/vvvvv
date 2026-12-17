@@ -39,7 +39,7 @@ jobs:
           echo "THEOS=$THEOS_DIR" >> $GITHUB_ENV
           echo "THEOS_PACKAGE_SCHEME=rootless" >> $GITHUB_ENV
           if [ ! -d "$THEOS_DIR/sdks/iPhoneOS16.5.sdk" ]; then
-            "$THEOS_DIR/bin/install-sdk" 16.5
+            "$THEOS_DIR/bin/install-sdk" iPhoneOS16.5
           fi
           ls -la "$THEOS_DIR/sdks"
 
