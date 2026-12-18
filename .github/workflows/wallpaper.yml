@@ -68,7 +68,11 @@ jobs:
       # Theos 的 rootless scheme 会把包架构强制写成 iphoneos-arm64，
       # 但设备 dpkg 架构是 iphoneos-arm64e（装 arm64 包会报 does not match system 被拒），
       # 所以解包改 control 的 Architecture 后再重新打包，并校验 dylib 是双切片。
-      - name: Repack deb with Architecture iphoneos-arm64e
+      #
+      # 同时把 Theos rootless 的 var/jb/ 前缀去掉：隐根（RootHide / Dopamine roothide）设备的
+      # 真实注入目录是 <jbroot>/usr/lib/TweakInject（即 /Library/MobileSubstrate/DynamicLibraries），
+      # var/jb 在设备上是不存在的死路径，放进去 dylib 永远不会被加载。
+      - name: Repack deb for RootHide (jbroot-relative) with Architecture iphoneos-arm64e
         working-directory: WallpaperLoader
         run: |
           set -e
@@ -77,13 +81,26 @@ jobs:
           rm -rf /tmp/wl_deb /tmp/wl16_deb
           dpkg-deb -R "$src" /tmp/wl_deb
           dpkg-deb -x ../WallpaperLoader16/packages/*.deb /tmp/wl16_deb
-          cp /tmp/wl16_deb/var/jb/Library/MobileSubstrate/DynamicLibraries/WallpaperLoader16.dylib \
-             /tmp/wl16_deb/var/jb/Library/MobileSubstrate/DynamicLibraries/WallpaperLoader16.plist \
-             /tmp/wl_deb/var/jb/Library/MobileSubstrate/DynamicLibraries/
+          echo "--- original layout ---"
+          find /tmp/wl_deb -type f | sed "s|/tmp/wl_deb||"
+          mkdir -p /tmp/wl_deb/usr/lib/TweakInject
+          cp /tmp/wl16_deb/var/jb/usr/lib/TweakInject/WallpaperLoader16.dylib \
+             /tmp/wl16_deb/var/jb/usr/lib/TweakInject/WallpaperLoader16.plist \
+             /tmp/wl_deb/usr/lib/TweakInject/
+          mv /tmp/wl_deb/var/jb/usr/lib/TweakInject/WallpaperLoader.dylib \
+             /tmp/wl_deb/var/jb/usr/lib/TweakInject/WallpaperLoader.plist \
+             /tmp/wl_deb/usr/lib/TweakInject/
+          if [ -d /tmp/wl_deb/var/jb/Library ]; then
+            mkdir -p /tmp/wl_deb/Library
+            cp -a /tmp/wl_deb/var/jb/Library/. /tmp/wl_deb/Library/
+          fi
+          rm -rf /tmp/wl_deb/var /tmp/wl16_deb
+          echo "--- RootHide layout ---"
+          find /tmp/wl_deb -type f | sed "s|/tmp/wl_deb||" | head -30
           perl -pi -e 's/^Architecture: .*/Architecture: iphoneos-arm64e/' /tmp/wl_deb/DEBIAN/control
           grep -E '^(Package|Version|Architecture):' /tmp/wl_deb/DEBIAN/control
-          for dylib in /tmp/wl_deb/var/jb/Library/MobileSubstrate/DynamicLibraries/WallpaperLoader.dylib \
-                       /tmp/wl_deb/var/jb/Library/MobileSubstrate/DynamicLibraries/WallpaperLoader16.dylib; do
+          for dylib in /tmp/wl_deb/usr/lib/TweakInject/WallpaperLoader.dylib \
+                       /tmp/wl_deb/usr/lib/TweakInject/WallpaperLoader16.dylib; do
             ls -la "$dylib"
             info=$(lipo -info "$dylib")
             echo "$info"
