@@ -258,6 +258,28 @@ static id wallpaperForTypeStyleAndIndex(enum WKWallpaperType type, enum WKWallpa
 	return nil;
 }
 
+// 自定义 bundle 使用独立 ID 段（不能和系统壁纸的 identifier 冲突：
+// iOS 15 预览页是按 identifier 回查 bundle 的，冲突会拿到系统壁纸）
+static const long long WLCustomIdentBase = 9000000;
+static WKWallpaperBundle *WLCustomBundleForTag(long long tag, unsigned long long type) {
+	NSArray *list = (type == 0) ? stillList : liveList;
+	if (tag < 1 || tag > (long long)list.count) return nil;
+	WKWallpaperBundle *bundle = [[NSClassFromString(@"WKWallpaperBundle") alloc] init];
+	bundle.wallpaperType = @(type);
+	bundle.loadTag = @(tag);
+	return bundle;
+}
+static long long WLCustomIdentifier(unsigned long long type, long long tag) {
+	return WLCustomIdentBase + (long long)type * 10000 + tag;
+}
+static WKWallpaperBundle *WLCustomBundleForIdentifier(long long identifier) {
+	if (identifier <= WLCustomIdentBase) return nil;
+	long long off = identifier - WLCustomIdentBase;
+	long long type = off / 10000;
+	long long tag = off % 10000;
+	return WLCustomBundleForTag(tag, (unsigned long long)type);
+}
+
 // Load custom bundles
 %hook WKWallpaperBundleCollection
 - (long long)numberOfItems {
@@ -275,23 +297,21 @@ static id wallpaperForTypeStyleAndIndex(enum WKWallpaperType type, enum WKWallpa
 	if (self.wallpaperType == 0) {
 		for (int i = 1; i <= [stillList count]; i++) {
 			if (index == [self numberOfItems] - [stillList count] + i - 1) {
-				WKWallpaperBundle *bundle = [[%c(WKWallpaperBundle) alloc] init];
-				bundle.wallpaperType = @(self.wallpaperType);
-				bundle.loadTag = @(i);
-				return bundle;
+				return WLCustomBundleForTag(i, self.wallpaperType);
 			}
 		}
 	} else if (self.wallpaperType == 1) {
 		for (int i = 1; i <= [liveList count]; i++) {
 			if (index == [self numberOfItems] - [liveList count] + i - 1) {
-				WKWallpaperBundle *bundle = [[%c(WKWallpaperBundle) alloc] init];
-				bundle.wallpaperType = @(self.wallpaperType);
-				bundle.loadTag = @(i);
-				return bundle;
+				return WLCustomBundleForTag(i, self.wallpaperType);
 			}
 		}
 	}
 	return %orig;
+}
+- (id)wallpaperBundleWithIdentifier:(long long)identifier {
+	WKWallpaperBundle *b = WLCustomBundleForIdentifier(identifier);
+	return b ?: %orig;
 }
 %end
 
@@ -320,9 +340,15 @@ static id wallpaperForTypeStyleAndIndex(enum WKWallpaperType type, enum WKWallpa
 	}
 	return %orig;
 }
-- (unsigned long long)identifier {
+- (long long)identifier {
 	if ([self.loadTag intValue] > 0) {
-		return 1;
+		return WLCustomIdentifier([self.wallpaperType unsignedLongLongValue], [self.loadTag longLongValue]);
+	}
+	return %orig;
+}
+- (NSString *)identifierString {
+	if ([self.loadTag intValue] > 0) {
+		return [NSString stringWithFormat:@"WallpaperLoader-%lld", WLCustomIdentifier([self.wallpaperType unsignedLongLongValue], [self.loadTag longLongValue])];
 	}
 	return %orig;
 }
@@ -424,6 +450,10 @@ static id wallpaperForTypeStyleAndIndex(enum WKWallpaperType type, enum WKWallpa
 		return collection;
 	}
 	return %orig;
+}
+- (id)wallpaperBundleWithIdentifier:(long long)identifier {
+	WKWallpaperBundle *b = WLCustomBundleForIdentifier(identifier);
+	return b ?: %orig;
 }
 %end
 
