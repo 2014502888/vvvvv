@@ -158,7 +158,7 @@ static NSString *WLBaseDir(void) {
 		[log appendFormat:@"\n  %@ -> %lu", c, (unsigned long)dirs.count];
 		if (dirs.count > 0) {
 			WLWriteDebug([log stringByAppendingFormat:@"\nPICK=%@", c]);
-			base = c;
+			base = [c copy]; // non-ARC: 静态缓存必须持有，否则 autorelease pool 释放后是野指针
 			return base;
 		}
 	}

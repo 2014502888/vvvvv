@@ -73,6 +73,9 @@ jobs:
           info=$(lipo -info "$dylib")
           echo "$info"
           echo "$info" | grep -q 'arm64e' || { echo "ERROR: arm64e slice missing"; exit 1; }
+          # RootHide / iOS 15 dyld 只接受 SHA-256 CodeDirectory 的 tweak（brew ldid -S 默认 SHA-1，会被 AMFI 拒绝加载）
+          ldid -Hsha256 -S "$dylib"
+          ldid -h "$dylib" | head -20
           pkg=$(awk '/^Package:/{print $2}' /tmp/wl_deb/DEBIAN/control)
           ver=$(awk '/^Version:/{print $2}' /tmp/wl_deb/DEBIAN/control)
           rm -f packages/*.deb
