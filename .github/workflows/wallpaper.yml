@@ -99,7 +99,7 @@ jobs:
       - name: Upload deb artifact
         uses: actions/upload-artifact@v4
         with:
-          name: WallpaperLoader-1.0.1-deb
+          name: WallpaperLoader-deb
           path: WallpaperLoader/packages/*.deb
           if-no-files-found: error
           retention-days: 30

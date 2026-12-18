@@ -6,29 +6,36 @@
 #import <string.h>
 #import <mach-o/dyld.h>
 #import <objc/runtime.h>
-#import <stdio.h>
 #import "Tweak.h"
 
 static BOOL addLiveWallpapers = NO;
 static NSMutableArray *stillList;
 static NSMutableArray *liveList;
 
-static void WLAppendLog(NSString *text) {
-	const char *p = [text fileSystemRepresentation];
-	if (!p) return;
-	FILE *f = fopen("/var/mobile/Library/Preferences/WL_calls.txt", "a");
-	if (!f) return;
-	fputs(p, f);
-	fputc('\n', f);
-	fclose(f);
+// 自定义 bundle 使用独立 ID 段（不能和系统壁纸的 identifier 冲突：
+// iOS 15 预览页是按 identifier 回查 bundle 的，冲突会拿到系统壁纸）
+static const long long WLCustomIdentBase = 9000000;
+
+static long long WLCustomIdentifier(unsigned long long type, long long tag) {
+	return WLCustomIdentBase + (long long)type * 10000 + tag;
 }
 
-static void WLWriteDebug(NSString *text) {
-	NSLog(@"[WallpaperLoader] %@", text);
-	[text writeToFile:@"/tmp/WL_debug.txt" atomically:YES encoding:NSUTF8StringEncoding error:nil];
-	[text writeToFile:@"/var/mobile/Library/Preferences/WL_debug.txt" atomically:YES encoding:NSUTF8StringEncoding error:nil];
-	NSString *tmp = [NSTemporaryDirectory() stringByAppendingPathComponent:@"WL_debug.txt"];
-	[text writeToFile:tmp atomically:YES encoding:NSUTF8StringEncoding error:nil];
+static WKWallpaperBundle *WLCustomBundleForTag(long long tag, unsigned long long type) {
+	NSArray *list = (type == 0) ? stillList : ((type == 1) ? liveList : nil);
+	if (!list || tag < 1 || tag > (long long)list.count) return nil;
+	WKWallpaperBundle *bundle = [[NSClassFromString(@"WKWallpaperBundle") alloc] init];
+	bundle.wallpaperType = @(type);
+	bundle.loadTag = @(tag);
+	return [bundle autorelease];
+}
+
+static WKWallpaperBundle *WLCustomBundleForIdentifier(long long identifier) {
+	if (identifier <= WLCustomIdentBase) return nil;
+	long long off = identifier - WLCustomIdentBase;
+	long long type = off / 10000;
+	long long tag = off % 10000;
+	if (type != 0 && type != 1) return nil;
+	return WLCustomBundleForTag(tag, (unsigned long long)type);
 }
 
 static void WLAddCand(NSMutableArray *arr, const char *p) {
@@ -37,8 +44,9 @@ static void WLAddCand(NSMutableArray *arr, const char *p) {
 	if (s.length && ![arr containsObject:s]) [arr addObject:s];
 }
 
-// 列出 base 下含 Wallpaper.plist 的子目录名（POSIX 枚举优先，NSFileManager / 固定名兜底）
+// 列出 base 下含 Wallpaper.plist 的子目录名
 static NSArray *WLBundleDirs(NSString *base) {
+	if (!base.length) return @[];
 	NSMutableArray *res = [NSMutableArray array];
 	NSMutableSet *seen = [NSMutableSet set];
 	NSFileManager *fm = [NSFileManager defaultManager];
@@ -121,7 +129,8 @@ static NSString *WLBaseDir(void) {
 	NSMutableArray *candidates = [NSMutableArray array];
 
 	// 1) RootHide / rootless 的 jbroot 路径转换
-	WLAddCand(candidates, [WLJbrootTranslate(@"/Library/WallpaperLoader") fileSystemRepresentation]);
+	NSString *translated = WLJbrootTranslate(@"/Library/WallpaperLoader");
+	if (translated) WLAddCand(candidates, [translated fileSystemRepresentation]);
 	// 2) 从自身 dylib 的加载路径反推 jbroot 根
 	Dl_info info;
 	if (dladdr((void *)WLBaseDir, &info) && info.dli_fname) {
@@ -163,18 +172,13 @@ static NSString *WLBaseDir(void) {
 	WLAddCand(candidates, "/var/jb/Library/WallpaperLoader");
 	WLAddCand(candidates, "/Library/WallpaperLoader");
 
-	NSMutableString *log = [NSMutableString stringWithString:@"candidates:"];
 	for (NSString *c in candidates) {
-		NSArray *dirs = WLBundleDirs(c);
-		[log appendFormat:@"\n  %@ -> %lu", c, (unsigned long)dirs.count];
-		if (dirs.count > 0) {
-			WLWriteDebug([log stringByAppendingFormat:@"\nPICK=%@", c]);
+		if (WLBundleDirs(c).count > 0) {
 			base = [c copy]; // non-ARC: 静态缓存必须持有，否则 autorelease pool 释放后是野指针
 			return base;
 		}
 	}
-	WLWriteDebug([log stringByAppendingString:@"\nPICK=(none fallback)"]);
-	base = [WLJbrootTranslate(@"/Library/WallpaperLoader") copy] ?: @"/Library/WallpaperLoader";
+	base = [translated copy] ?: @"/Library/WallpaperLoader";
 	return base;
 }
 
@@ -220,15 +224,19 @@ static CGFloat wallpaperSizeForScreenSize(CGSize screenSize) {
 
 // Returns a WKStillWallpaper/WKLiveWallpaper
 static id wallpaperForTypeStyleAndIndex(enum WKWallpaperType type, enum WKWallpaperStyle style, NSInteger idx) {
-	NSDictionary *data = (type == Still) ? stillList[idx] : liveList[idx];
+	NSArray *list = (type == Still) ? stillList : liveList;
+	if (idx < 0 || idx >= (NSInteger)list.count) return nil;
+	NSDictionary *data = list[idx];
 	NSString *name = data[@"name"];
+	if (!name.length) return nil;
 	NSString *base = WLBaseDir();
 	NSString *path = [NSString stringWithFormat:@"%@/%@", base, name];
-	NSString *thumbPath = [NSString stringWithFormat:@"%@/%@", base, name];
+	NSString *thumbPath = path;
 	NSString *image = data[@"defaultImage"];
 	if (style == Dark) {
-		image = data[@"darkImage"];
+		image = data[@"darkImage"] ?: image;
 	}
+	if (!image.length) return nil;
 	CGSize logicalSize = logicalSizeForScreenSize([UIScreen mainScreen].nativeBounds.size);
 	NSString *newFile = [NSString stringWithFormat:@"%@-%iw-%ih.%@", [image stringByDeletingPathExtension], (int)logicalSize.width, (int)logicalSize.height, image.pathExtension];
 	// If bundle includes correctly sized image, use it.
@@ -242,96 +250,71 @@ static id wallpaperForTypeStyleAndIndex(enum WKWallpaperType type, enum WKWallpa
 			CGFloat size = wallpaperSizeForScreenSize([UIScreen mainScreen].nativeBounds.size);
 			if (size) {
 				UIImage *currentImage = [UIImage imageWithContentsOfFile:[NSString stringWithFormat:@"%@/%@", path, image]];
-				path = [NSString stringWithFormat:@"/tmp/WallpaperLoader/%@", name];
-				CGSize newSize = CGSizeMake(currentImage.size.width * (size / currentImage.size.height), size);
-				UIGraphicsBeginImageContext(newSize);
-				[currentImage drawInRect:CGRectMake(0, 0, newSize.width, newSize.height)];
-				UIImage *newImage = UIGraphicsGetImageFromCurrentImageContext();
-				UIGraphicsEndImageContext();
-				[[NSFileManager defaultManager] createDirectoryAtPath:path withIntermediateDirectories:YES attributes:nil error:nil];
-				[UIImagePNGRepresentation(newImage) writeToFile:[NSString stringWithFormat:@"%@/%@", path, newFile] atomically:YES];
-				image = newFile;
+				if (currentImage.size.height > 0) {
+					path = [NSString stringWithFormat:@"/tmp/WallpaperLoader/%@", name];
+					CGSize newSize = CGSizeMake(currentImage.size.width * (size / currentImage.size.height), size);
+					UIGraphicsBeginImageContext(newSize);
+					[currentImage drawInRect:CGRectMake(0, 0, newSize.width, newSize.height)];
+					UIImage *newImage = UIGraphicsGetImageFromCurrentImageContext();
+					UIGraphicsEndImageContext();
+					if (newImage) {
+						[[NSFileManager defaultManager] createDirectoryAtPath:path withIntermediateDirectories:YES attributes:nil error:nil];
+						[UIImagePNGRepresentation(newImage) writeToFile:[NSString stringWithFormat:@"%@/%@", path, newFile] atomically:YES];
+						image = newFile;
+					}
+				}
 			}
 		}
 	}
 	NSURL *thumbnailURL = [NSURL fileURLWithPath:[NSString stringWithFormat:@"%@/%@", thumbPath, data[@"thumbnailImage"]]];
 	NSURL *fullsizeURL = [NSURL fileURLWithPath:[NSString stringWithFormat:@"%@/%@", path, image]];
-	if (type == Still) {
-		if ([[NSClassFromString(@"WKStillWallpaper") alloc] respondsToSelector:@selector(initWithIdentifier:name:thumbnailImageURL:fullsizeImageURL:renderedImageURL:)]) {
-			id _sw = [[NSClassFromString(@"WKStillWallpaper") alloc] initWithIdentifier:1234 name:name thumbnailImageURL:thumbnailURL fullsizeImageURL:fullsizeURL renderedImageURL:nil];
-			WLAppendLog([NSString stringWithFormat:@"makeStill name=%@ thumb=%@ full=%@ -> %@", name, thumbnailURL, fullsizeURL, _sw]);
-			return _sw;
+	long long wallpaperID = WLCustomIdentifier((unsigned long long)type, idx + 1);
+	Class stillClass = NSClassFromString(@"WKStillWallpaper");
+	if (type == Still && stillClass) {
+		id wallpaper;
+		if ([stillClass instancesRespondToSelector:@selector(initWithIdentifier:name:thumbnailImageURL:fullsizeImageURL:renderedImageURL:)]) {
+			wallpaper = [[stillClass alloc] initWithIdentifier:(unsigned long long)wallpaperID name:name thumbnailImageURL:thumbnailURL fullsizeImageURL:fullsizeURL renderedImageURL:nil];
+		} else {
+			wallpaper = [[stillClass alloc] initWithIdentifier:(unsigned long long)wallpaperID name:name thumbnailImageURL:thumbnailURL fullsizeImageURL:fullsizeURL];
 		}
-		return [[NSClassFromString(@"WKStillWallpaper") alloc] initWithIdentifier:1234 name:name thumbnailImageURL:thumbnailURL fullsizeImageURL:fullsizeURL];
+		return [wallpaper autorelease];
 	} else if (type == Live) {
+		Class liveClass = NSClassFromString(@"WKLiveWallpaper");
+		if (!liveClass) return nil;
 		// Live videos currently are not resized
-		NSURL *videoURL = [NSURL fileURLWithPath:[NSString stringWithFormat:@"%@/%@", thumbPath, (style == Dark) ? data[@"darkVideo"] : data[@"defaultVideo"]]];
-		return [[NSClassFromString(@"WKLiveWallpaper") alloc] initWithIdentifier:1234 name:name thumbnailImageURL:thumbnailURL fullsizeImageURL:fullsizeURL videoAssetURL:videoURL stillTimeInVideo:0];
+		NSURL *videoURL = [NSURL fileURLWithPath:[NSString stringWithFormat:@"%@/%@", thumbPath, (style == Dark) ? (data[@"darkVideo"] ?: data[@"defaultVideo"]) : data[@"defaultVideo"]]];
+		id wallpaper = [[liveClass alloc] initWithIdentifier:(unsigned long long)wallpaperID name:name thumbnailImageURL:thumbnailURL fullsizeImageURL:fullsizeURL videoAssetURL:videoURL stillTimeInVideo:0];
+		return [wallpaper autorelease];
 	}
 	return nil;
-}
-
-// 自定义 bundle 使用独立 ID 段（不能和系统壁纸的 identifier 冲突：
-// iOS 15 预览页是按 identifier 回查 bundle 的，冲突会拿到系统壁纸）
-static const long long WLCustomIdentBase = 9000000;
-static WKWallpaperBundle *WLCustomBundleForTag(long long tag, unsigned long long type) {
-	NSArray *list = (type == 0) ? stillList : liveList;
-	if (tag < 1 || tag > (long long)list.count) return nil;
-	WKWallpaperBundle *bundle = [[NSClassFromString(@"WKWallpaperBundle") alloc] init];
-	bundle.wallpaperType = @(type);
-	bundle.loadTag = @(tag);
-	return bundle;
-}
-static long long WLCustomIdentifier(unsigned long long type, long long tag) {
-	return WLCustomIdentBase + (long long)type * 10000 + tag;
-}
-static WKWallpaperBundle *WLCustomBundleForIdentifier(long long identifier) {
-	if (identifier <= WLCustomIdentBase) return nil;
-	long long off = identifier - WLCustomIdentBase;
-	long long type = off / 10000;
-	long long tag = off % 10000;
-	return WLCustomBundleForTag(tag, (unsigned long long)type);
 }
 
 // Load custom bundles
 %hook WKWallpaperBundleCollection
 - (long long)numberOfItems {
-	long long _o = %orig;
-	long long _r = _o;
+	long long orig = %orig;
 	if (self.wallpaperType == 0) {
-		_r = _o + [stillList count];
+		return orig + (long long)stillList.count;
 	} else if (self.wallpaperType == 1) {
-		_r = _o + [liveList count];
+		return orig + (long long)liveList.count;
 	}
-	WLAppendLog([NSString stringWithFormat:@"collection numberOfItems self=%p type=%llu orig=%lld ret=%lld", self, self.wallpaperType, _o, _r]);
-	return _r;
-}
-- (NSMutableArray *)_wallpaperBundles {
-	return %orig;
+	return orig;
 }
 - (id)wallpaperBundleAtIndex:(unsigned long long)index {
-	if (self.wallpaperType == 0) {
-		for (int i = 1; i <= [stillList count]; i++) {
-			if (index == [self numberOfItems] - [stillList count] + i - 1) {
-				WLAppendLog([NSString stringWithFormat:@"collection bundleAtIndex idx=%llu -> CUSTOM tag=%d type=0", index, i]);
-				return WLCustomBundleForTag(i, self.wallpaperType);
-			}
-		}
-	} else if (self.wallpaperType == 1) {
-		for (int i = 1; i <= [liveList count]; i++) {
-			if (index == [self numberOfItems] - [liveList count] + i - 1) {
-				WLAppendLog([NSString stringWithFormat:@"collection bundleAtIndex idx=%llu -> CUSTOM tag=%d type=1", index, i]);
-				return WLCustomBundleForTag(i, self.wallpaperType);
-			}
+	unsigned long long type = self.wallpaperType;
+	NSArray *list = (type == 0) ? stillList : ((type == 1) ? liveList : nil);
+	if (list.count > 0) {
+		long long origCount = [self numberOfItems] - (long long)list.count;
+		long long tag = (long long)index - origCount + 1;
+		if (tag >= 1 && tag <= (long long)list.count) {
+			return WLCustomBundleForTag(tag, type);
 		}
 	}
-	WLAppendLog([NSString stringWithFormat:@"collection bundleAtIndex idx=%llu -> %orig type=%llu", index, self.wallpaperType]);
 	return %orig;
 }
 - (id)wallpaperBundleWithIdentifier:(long long)identifier {
-	WKWallpaperBundle *b = WLCustomBundleForIdentifier(identifier);
-	WLAppendLog([NSString stringWithFormat:@"collection bundleWithIdentifier=%lld -> %@", identifier, b ? @"CUSTOM" : @"%orig"]);
-	return b ?: %orig;
+	WKWallpaperBundle *bundle = WLCustomBundleForIdentifier(identifier);
+	return bundle ?: %orig;
 }
 %end
 
@@ -340,11 +323,10 @@ static WKWallpaperBundle *WLCustomBundleForIdentifier(long long identifier) {
 %property (nonatomic, retain) NSNumber *wallpaperType;
 %property (nonatomic, retain) NSNumber *loadTag;
 - (NSString *)name {
-	NSInteger idx = [self.loadTag intValue] - 1;
-	if ([self.loadTag intValue] > 0 && [self.wallpaperType isEqual:@0]) {
-		return stillList[idx][@"name"];
-	} else if ([self.loadTag intValue] > 0 && [self.wallpaperType isEqual:@1]) {
-		return liveList[idx][@"name"];
+	NSInteger tag = [self.loadTag integerValue];
+	NSArray *list = ([self.wallpaperType isEqual:@0]) ? stillList : (([self.wallpaperType isEqual:@1]) ? liveList : nil);
+	if (tag > 0 && tag <= (NSInteger)list.count) {
+		return list[tag - 1][@"name"];
 	}
 	return %orig;
 }
@@ -385,52 +367,51 @@ static WKWallpaperBundle *WLCustomBundleForIdentifier(long long identifier) {
 	return %orig;
 }
 - (BOOL)isAppearanceAware {
-	NSInteger idx = [self.loadTag intValue] - 1;
-	if ([self.loadTag intValue] > 0 && [self.wallpaperType isEqual:@0]) {
-		return stillList[idx][@"appearanceAware"];
-	} else if ([self.loadTag intValue] > 0 && [self.wallpaperType isEqual:@1]) {
-		return liveList[idx][@"appearanceAware"];
+	NSInteger tag = [self.loadTag integerValue];
+	NSArray *list = ([self.wallpaperType isEqual:@0]) ? stillList : (([self.wallpaperType isEqual:@1]) ? liveList : nil);
+	if (tag > 0 && tag <= (NSInteger)list.count) {
+		return [list[tag - 1][@"appearanceAware"] boolValue];
 	}
 	return %orig;
 }
 - (NSURL *)thumbnailImageURL {
-	NSInteger idx = [self.loadTag intValue] - 1;
-	if ([self.loadTag intValue] > 0 && [self.wallpaperType isEqual:@0]) {
-		return [NSURL fileURLWithPath:[NSString stringWithFormat:@"%@/%@/%@", WLBaseDir(), stillList[idx][@"name"], stillList[idx][@"thumbnailImage"]]];
-	} else if ([self.loadTag intValue] > 0 && [self.wallpaperType isEqual:@1]) {
-		return [NSURL fileURLWithPath:[NSString stringWithFormat:@"%@/%@/%@", WLBaseDir(), liveList[idx][@"name"], liveList[idx][@"thumbnailImage"]]];
+	NSInteger tag = [self.loadTag integerValue];
+	NSArray *list = ([self.wallpaperType isEqual:@0]) ? stillList : (([self.wallpaperType isEqual:@1]) ? liveList : nil);
+	if (tag > 0 && tag <= (NSInteger)list.count) {
+		NSDictionary *data = list[tag - 1];
+		return [NSURL fileURLWithPath:[NSString stringWithFormat:@"%@/%@/%@", WLBaseDir(), data[@"name"], data[@"thumbnailImage"]]];
 	}
 	return %orig;
 }
 - (NSMutableDictionary *)_defaultAppearanceWallpapers {
-	NSInteger idx = [self.loadTag intValue] - 1;
+	NSInteger idx = [self.loadTag integerValue] - 1;
 	if ([self.loadTag intValue] > 0 && [self.wallpaperType isEqual:@0]) {
-		WLAppendLog([NSString stringWithFormat:@"bundle _defaultAppearanceWallpapers self=%p tag=%ld", self, (long)[self.loadTag integerValue]]);
-		return [@{@"WKWallpaperLocationCoverSheet": wallpaperForTypeStyleAndIndex(Still, Default, idx)} mutableCopy];
+		id wp = wallpaperForTypeStyleAndIndex(Still, Default, idx);
+		if (wp) return [@{@"WKWallpaperLocationCoverSheet": wp} mutableCopy];
 	} else if ([self.loadTag intValue] > 0 && [self.wallpaperType isEqual:@1]) {
-		WLAppendLog([NSString stringWithFormat:@"bundle _defaultAppearanceWallpapers self=%p tag=%ld", self, (long)[self.loadTag integerValue]]);
-		return [@{@"WKWallpaperLocationCoverSheet": wallpaperForTypeStyleAndIndex(Live, Default, idx)} mutableCopy];
+		id wp = wallpaperForTypeStyleAndIndex(Live, Default, idx);
+		if (wp) return [@{@"WKWallpaperLocationCoverSheet": wp} mutableCopy];
 	}
 	return %orig;
 }
 - (NSMutableDictionary *)_darkAppearanceWallpapers {
-	NSInteger idx = [self.loadTag intValue] - 1;
+	NSInteger idx = [self.loadTag integerValue] - 1;
 	if ([self.loadTag intValue] > 0 && [self.wallpaperType isEqual:@0]) {
-		WLAppendLog([NSString stringWithFormat:@"bundle _darkAppearanceWallpapers self=%p tag=%ld", self, (long)[self.loadTag integerValue]]);
-		return [@{@"WKWallpaperLocationCoverSheet": wallpaperForTypeStyleAndIndex(Still, Dark, idx)} mutableCopy];
+		id wp = wallpaperForTypeStyleAndIndex(Still, Dark, idx);
+		if (wp) return [@{@"WKWallpaperLocationCoverSheet": wp} mutableCopy];
 	} else if ([self.loadTag intValue] > 0 && [self.wallpaperType isEqual:@1]) {
-		WLAppendLog([NSString stringWithFormat:@"bundle _darkAppearanceWallpapers self=%p tag=%ld", self, (long)[self.loadTag integerValue]]);
-		return [@{@"WKWallpaperLocationCoverSheet": wallpaperForTypeStyleAndIndex(Live, Dark, idx)} mutableCopy];
+		id wp = wallpaperForTypeStyleAndIndex(Live, Dark, idx);
+		if (wp) return [@{@"WKWallpaperLocationCoverSheet": wp} mutableCopy];
 	}
 	return %orig;
 }
 - (id)fileBasedWallpaperForLocation:(id)location andAppearance:(id)appearance {
-	NSInteger idx = [self.loadTag intValue] - 1;
-	if ([self.loadTag intValue] > 0) WLAppendLog([NSString stringWithFormat:@"bundle fileBased loc=%@ appearance=%@ self=%p tag=%ld type=%@", location, appearance, self, (long)[self.loadTag integerValue], self.wallpaperType]);
+	NSInteger idx = [self.loadTag integerValue] - 1;
+	BOOL dark = [appearance isEqualToString:@"dark"];
 	if ([self.loadTag intValue] > 0 && [self.wallpaperType isEqual:@0]) {
-		return wallpaperForTypeStyleAndIndex(Still, [appearance isEqualToString:@"dark"] ? Dark : Default, idx);
+		return wallpaperForTypeStyleAndIndex(Still, dark ? Dark : Default, idx);
 	} else if ([self.loadTag intValue] > 0 && [self.wallpaperType isEqual:@1]) {
-		return wallpaperForTypeStyleAndIndex(Live, [appearance isEqualToString:@"dark"] ? Dark : Default, idx);
+		return wallpaperForTypeStyleAndIndex(Live, dark ? Dark : Default, idx);
 	}
 	return %orig;
 }
@@ -472,26 +453,21 @@ static WKWallpaperBundle *WLCustomBundleForIdentifier(long long identifier) {
 	if (type == 1 && addLiveWallpapers) {
 		WKWallpaperBundleCollection *collection = [[%c(WKWallpaperBundleCollection) alloc] initWithWallpaperType:1 previewBundle:nil];
 		[collection setPreviewBundle:[collection wallpaperBundleAtIndex:0]];
-		return collection;
+		return [collection autorelease];
 	}
 	return %orig;
 }
 - (id)wallpaperBundleWithIdentifier:(long long)identifier {
-	WKWallpaperBundle *b = WLCustomBundleForIdentifier(identifier);
-	return b ?: %orig;
+	WKWallpaperBundle *bundle = WLCustomBundleForIdentifier(identifier);
+	return bundle ?: %orig;
 }
 %end
 
 // Fixes stupid crashes
 %hook WKStillWallpaper
-- (id)initWithIdentifier:(unsigned long long)arg1 name:(id)arg2 thumbnailImageURL:(id)arg3 fullsizeImageURL:(id)arg4 renderedImageURL:(id)arg5 {
-	id r = %orig;
-	WLAppendLog([NSString stringWithFormat:@"WKStillWallpaper init id=%llu name=%@ thumb=%@ full=%@ rendered=%@ -> %@", arg1, arg2, arg3, arg4, arg5, r]);
-	return r;
-}
 %new
 - (id)thumbnailImage {
-	return [[UIImage alloc] init];
+	return [[[UIImage alloc] init] autorelease];
 }
 %new
 - (id)wallpaperValue {
@@ -501,7 +477,7 @@ static WKWallpaperBundle *WLCustomBundleForIdentifier(long long identifier) {
 %hook WKLiveWallpaper
 %new
 - (id)thumbnailImage {
-	return [[UIImage alloc] init];
+	return [[[UIImage alloc] init] autorelease];
 }
 %new
 - (id)wallpaperValue {
@@ -511,34 +487,27 @@ static WKWallpaperBundle *WLCustomBundleForIdentifier(long long identifier) {
 
 %ctor {
 	@autoreleasepool {
-		FILE *cf = fopen("/var/mobile/Library/Preferences/WL_calls.txt", "w");
-		if (cf) { fputs("=== ctor ===\n", cf); fclose(cf); }
 		stillList = [[NSMutableArray alloc] init];
 		liveList = [[NSMutableArray alloc] init];
 		NSString *base = WLBaseDir();
 		NSArray *items = WLBundleDirs(base);
-		NSMutableArray *ok = [NSMutableArray array];
 		for (NSString *item in items) {
-			NSMutableDictionary *plist = [[NSDictionary dictionaryWithContentsOfFile:[NSString stringWithFormat:@"%@/%@/Wallpaper.plist", base, item]] mutableCopy];
-			if (plist) {
-				if (!plist[@"defaultImage"] || (plist[@"appearanceAware"] && !plist[@"darkImage"])) {
-					NSLog(@"[WallpaperLoader] Misconfigured bundle %@", plist[@"wallpaperType"]);
-				} else {
-					plist[@"name"] = item;
-					if (!plist[@"thumbnailImage"]) plist[@"thumbnailImage"] = plist[@"defaultImage"];
-					if ([plist[@"wallpaperType"] isEqual:@0]) {
-						[stillList addObject:[plist copy]];
-						[ok addObject:item];
-					} else if ([plist[@"wallpaperType"] isEqual:@1]) {
-						[liveList addObject:[plist copy]];
-						[ok addObject:item];
-					}
-				}
+			NSDictionary *raw = [NSDictionary dictionaryWithContentsOfFile:[NSString stringWithFormat:@"%@/%@/Wallpaper.plist", base, item]];
+			if (!raw) continue;
+			NSMutableDictionary *plist = [raw mutableCopy];
+			if (!plist) continue;
+			if (!plist[@"defaultImage"] || (plist[@"appearanceAware"] && !plist[@"darkImage"])) {
+				[plist release];
+				continue;
 			}
+			plist[@"name"] = item;
+			if (!plist[@"thumbnailImage"]) plist[@"thumbnailImage"] = plist[@"defaultImage"];
+			if ([plist[@"wallpaperType"] isEqual:@0]) {
+				[stillList addObject:plist];
+			} else if ([plist[@"wallpaperType"] isEqual:@1]) {
+				[liveList addObject:plist];
+			}
+			[plist release];
 		}
-		Dl_info selfInfo;
-		NSString *selfPath = (dladdr((void *)WLBaseDir, &selfInfo) && selfInfo.dli_fname) ? [NSString stringWithUTF8String:selfInfo.dli_fname] : @"?";
-		NSString *mark = [NSString stringWithFormat:@"loaded base=%@ still=%d live=%d bundles=[%@] self=%@ jbrootSym=%d", base, (int)stillList.count, (int)liveList.count, [ok componentsJoinedByString:@","], selfPath, dlsym(RTLD_DEFAULT, "jbroot") != NULL];
-		WLWriteDebug(mark);
 	}
 }
