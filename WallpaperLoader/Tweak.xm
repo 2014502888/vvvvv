@@ -2,35 +2,168 @@
 // 基于 Skittyblock/WallpaperLoader（GPL-3.0），适配 RootHide rootless / iOS 15.0.2
 #import <UIKit/UIKit.h>
 #import <dlfcn.h>
+#import <dirent.h>
+#import <string.h>
+#import <mach-o/dyld.h>
+#import <objc/runtime.h>
 #import "Tweak.h"
 
 static BOOL addLiveWallpapers = NO;
 static NSMutableArray *stillList;
 static NSMutableArray *liveList;
 
-// 解析 rootless 资源基目录：依次探测 jbroot() 解析路径 -> /var/jb/Library/WallpaperLoader -> /Library/WallpaperLoader
+static void WLWriteDebug(NSString *text) {
+	NSLog(@"[WallpaperLoader] %@", text);
+	[text writeToFile:@"/tmp/WL_debug.txt" atomically:YES encoding:NSUTF8StringEncoding error:nil];
+	[text writeToFile:@"/var/mobile/Library/Preferences/WL_debug.txt" atomically:YES encoding:NSUTF8StringEncoding error:nil];
+	NSString *tmp = [NSTemporaryDirectory() stringByAppendingPathComponent:@"WL_debug.txt"];
+	[text writeToFile:tmp atomically:YES encoding:NSUTF8StringEncoding error:nil];
+}
+
+static void WLAddCand(NSMutableArray *arr, const char *p) {
+	if (!p || !*p) return;
+	NSString *s = [NSString stringWithUTF8String:p];
+	if (s.length && ![arr containsObject:s]) [arr addObject:s];
+}
+
+// 列出 base 下含 Wallpaper.plist 的子目录名（POSIX 枚举优先，NSFileManager / 固定名兜底）
+static NSArray *WLBundleDirs(NSString *base) {
+	NSMutableArray *res = [NSMutableArray array];
+	NSMutableSet *seen = [NSMutableSet set];
+	NSFileManager *fm = [NSFileManager defaultManager];
+	DIR *d = opendir([base fileSystemRepresentation]);
+	if (d) {
+		struct dirent *e;
+		while ((e = readdir(d))) {
+			const char *n = e->d_name;
+			if (!n || n[0] == '.') continue;
+			NSString *name = [NSString stringWithUTF8String:n];
+			if (!name || [seen containsObject:name]) continue;
+			NSString *pl = [NSString stringWithFormat:@"%@/%@/Wallpaper.plist", base, name];
+			if ([fm fileExistsAtPath:pl]) { [seen addObject:name]; [res addObject:name]; }
+		}
+		closedir(d);
+	}
+	if (res.count == 0) {
+		NSArray *sub = [fm subpathsOfDirectoryAtPath:base error:NULL];
+		for (NSString *s in sub) {
+			if ([seen containsObject:s]) continue;
+			NSString *pl = [NSString stringWithFormat:@"%@/%@/Wallpaper.plist", base, s];
+			if ([fm fileExistsAtPath:pl]) { [seen addObject:s]; [res addObject:s]; }
+		}
+	}
+	if (res.count == 0) {
+		for (int i = 1; i <= 20; i++) {
+			NSString *name = [NSString stringWithFormat:@"壁纸%d", i];
+			if ([seen containsObject:name]) continue;
+			NSString *pl = [NSString stringWithFormat:@"%@/%@/Wallpaper.plist", base, name];
+			if ([fm fileExistsAtPath:pl]) { [seen addObject:name]; [res addObject:name]; }
+		}
+	}
+	return [res sortedArrayUsingSelector:@selector(localizedStandardCompare:)];
+}
+
+// 解析资源基目录（RootHide rootless）：
+// 1) libroothide / libroot 提供的 jbroot(const char *)（RootHide 隐根随机路径转换）
+// 2) 从自身 dylib 的加载路径反推 jbroot 根目录
+// 3) 扫描 /var/containers/Bundle/Application/.jbroot-* 目录
+// 4) 常规 rootless 路径 /var/jb/Library/WallpaperLoader、/Library/WallpaperLoader
+static NSString *WLJbrootTranslate(NSString *path) {
+	static const char *(*jbroot_fn)(const char *) = NULL;
+	static BOOL tried = NO;
+	if (!tried) {
+		tried = YES;
+		void *sym = dlsym(RTLD_DEFAULT, "jbroot");
+		if (sym) jbroot_fn = (const char *(*)(const char *))sym;
+		if (!jbroot_fn) {
+			uint32_t n = _dyld_image_count();
+			for (uint32_t i = 0; i < n; i++) {
+				const char *img = _dyld_get_image_name(i);
+				if (!img) continue;
+				if (!strstr(img, "libroothide") && !strstr(img, "libroot.dylib")) continue;
+				void *h = dlopen(img, RTLD_NOW);
+				if (!h) continue;
+				sym = dlsym(h, "jbroot");
+				if (sym) { jbroot_fn = (const char *(*)(const char *))sym; break; }
+			}
+		}
+		if (!jbroot_fn) {
+			NSArray *libs = @[@"/usr/lib/libroothide.dylib", @"libroothide.dylib",
+				@"/var/jb/usr/lib/libroothide.dylib", @"/usr/lib/libroot.dylib"];
+			for (NSString *lp in libs) {
+				void *h = dlopen([lp fileSystemRepresentation], RTLD_NOW);
+				if (!h) continue;
+				sym = dlsym(h, "jbroot");
+				if (sym) { jbroot_fn = (const char *(*)(const char *))sym; break; }
+			}
+		}
+	}
+	if (!jbroot_fn) return nil;
+	const char *r = jbroot_fn([path fileSystemRepresentation]);
+	if (!r || !*r) return nil;
+	return [NSString stringWithUTF8String:r];
+}
+
 static NSString *WLBaseDir(void) {
 	static NSString *base = nil;
 	if (base) return base;
 	NSMutableArray *candidates = [NSMutableArray array];
-	void *h = dlopen("/usr/lib/libroot.dylib", RTLD_NOW);
-	if (h) {
-		const char *(*jbroot)(void) = (const char *(*)(void))dlsym(h, "jbroot");
-		if (jbroot) {
-			const char *root = jbroot();
-			if (root) [candidates addObject:[NSString stringWithUTF8String:root]];
+
+	// 1) RootHide / rootless 的 jbroot 路径转换
+	WLAddCand(candidates, [WLJbrootTranslate(@"/Library/WallpaperLoader") fileSystemRepresentation]);
+	// 2) 从自身 dylib 的加载路径反推 jbroot 根
+	Dl_info info;
+	if (dladdr((void *)WLBaseDir, &info) && info.dli_fname) {
+		NSString *selfPath = [NSString stringWithUTF8String:info.dli_fname];
+		NSArray *seps = @[@"/usr/lib/TweakInject/", @"/Library/MobileSubstrate/DynamicLibraries/"];
+		for (NSString *sep in seps) {
+			NSRange r = [selfPath rangeOfString:sep];
+			if (r.location != NSNotFound) {
+				NSString *root = [selfPath substringToIndex:r.location];
+				NSString *cand = [root stringByAppendingString:@"/Library/WallpaperLoader"];
+				WLAddCand(candidates, [cand fileSystemRepresentation]);
+			}
 		}
 	}
-	[candidates addObject:@"/var/jb/Library/WallpaperLoader"];
-	[candidates addObject:@"/Library/WallpaperLoader"];
+	// 3) 扫描 .jbroot-* 目录
 	NSFileManager *fm = [NSFileManager defaultManager];
-	for (NSString *c in candidates) {
-		NSArray *sub = [fm subpathsOfDirectoryAtPath:c error:nil];
-		for (NSString *s in sub) {
-			if ([s hasSuffix:@"Wallpaper.plist"]) { base = c; return base; }
+	for (NSString *appDir in @[@"/var/containers/Bundle/Application", @"/private/var/containers/Bundle/Application"]) {
+		NSArray *ents = [fm contentsOfDirectoryAtPath:appDir error:nil];
+		if (ents.count == 0) {
+			DIR *d = opendir([appDir fileSystemRepresentation]);
+			if (d) {
+				NSMutableArray *m = [NSMutableArray array];
+				struct dirent *e;
+				while ((e = readdir(d))) {
+					if (strncmp(e->d_name, ".jbroot-", 8) == 0)
+						[m addObject:[NSString stringWithUTF8String:e->d_name]];
+				}
+				closedir(d);
+				ents = m;
+			}
+		}
+		for (NSString *e in ents) {
+			if (![e hasPrefix:@".jbroot-"]) continue;
+			NSString *cand = [NSString stringWithFormat:@"%@/%@/Library/WallpaperLoader", appDir, e];
+			WLAddCand(candidates, [cand fileSystemRepresentation]);
 		}
 	}
-	base = candidates.lastObject;
+	// 4) 常规 rootless 路径
+	WLAddCand(candidates, "/var/jb/Library/WallpaperLoader");
+	WLAddCand(candidates, "/Library/WallpaperLoader");
+
+	NSMutableString *log = [NSMutableString stringWithString:@"candidates:"];
+	for (NSString *c in candidates) {
+		NSArray *dirs = WLBundleDirs(c);
+		[log appendFormat:@"\n  %@ -> %lu", c, (unsigned long)dirs.count];
+		if (dirs.count > 0) {
+			WLWriteDebug([log stringByAppendingFormat:@"\nPICK=%@", c]);
+			base = c;
+			return base;
+		}
+	}
+	WLWriteDebug([log stringByAppendingString:@"\nPICK=(none fallback)"]);
+	base = [WLJbrootTranslate(@"/Library/WallpaperLoader") copy] ?: @"/Library/WallpaperLoader";
 	return base;
 }
 
@@ -85,7 +218,7 @@ static id wallpaperForTypeStyleAndIndex(enum WKWallpaperType type, enum WKWallpa
 	if (style == Dark) {
 		image = data[@"darkImage"];
 	}
-	CGSize logicalSize = logicalSizeForScreenSize([UIScreen mainScreen].bounds.size);
+	CGSize logicalSize = logicalSizeForScreenSize([UIScreen mainScreen].nativeBounds.size);
 	NSString *newFile = [NSString stringWithFormat:@"%@-%iw-%ih.%@", [image stringByDeletingPathExtension], (int)logicalSize.width, (int)logicalSize.height, image.pathExtension];
 	// If bundle includes correctly sized image, use it.
 	if ([[NSFileManager defaultManager] fileExistsAtPath:[NSString stringWithFormat:@"%@/%@", path, newFile]]) {
@@ -95,7 +228,7 @@ static id wallpaperForTypeStyleAndIndex(enum WKWallpaperType type, enum WKWallpa
 			path = [NSString stringWithFormat:@"/tmp/WallpaperLoader/%@", name];
 			image = newFile;
 		} else {
-			CGFloat size = wallpaperSizeForScreenSize([UIScreen mainScreen].bounds.size);
+			CGFloat size = wallpaperSizeForScreenSize([UIScreen mainScreen].nativeBounds.size);
 			if (size) {
 				UIImage *currentImage = [UIImage imageWithContentsOfFile:[NSString stringWithFormat:@"%@/%@", path, image]];
 				path = [NSString stringWithFormat:@"/tmp/WallpaperLoader/%@", name];
@@ -317,29 +450,33 @@ static id wallpaperForTypeStyleAndIndex(enum WKWallpaperType type, enum WKWallpa
 %end
 
 %ctor {
-	stillList = [[NSMutableArray alloc] init];
-	liveList = [[NSMutableArray alloc] init];
-	NSString *base = WLBaseDir();
-	NSArray *subpaths = [[NSFileManager defaultManager] subpathsOfDirectoryAtPath:base error:NULL];
-	NSMutableArray *ok = [NSMutableArray array];
-	for (NSString *item in subpaths) {
-		if ([[NSFileManager defaultManager] fileExistsAtPath:[NSString stringWithFormat:@"%@/%@/Wallpaper.plist", base, item]]) {
+	@autoreleasepool {
+		stillList = [[NSMutableArray alloc] init];
+		liveList = [[NSMutableArray alloc] init];
+		NSString *base = WLBaseDir();
+		NSArray *items = WLBundleDirs(base);
+		NSMutableArray *ok = [NSMutableArray array];
+		for (NSString *item in items) {
 			NSMutableDictionary *plist = [[NSDictionary dictionaryWithContentsOfFile:[NSString stringWithFormat:@"%@/%@/Wallpaper.plist", base, item]] mutableCopy];
-			if (!plist[@"defaultImage"] || (plist[@"appearanceAware"] && !plist[@"darkImage"])) {
-				NSLog(@"[WallpaperLoader] Misconfigured bundle %@", plist[@"wallpaperType"]);
-			} else {
-				plist[@"name"] = item;
-				if (!plist[@"thumbnailImage"]) plist[@"thumbnailImage"] = plist[@"defaultImage"];
-				if ([plist[@"wallpaperType"] isEqual:@0]) {
-					[stillList addObject:[plist copy]];
-					[ok addObject:item];
-				} else if ([plist[@"wallpaperType"] isEqual:@1]) {
-					[liveList addObject:[plist copy]];
-					[ok addObject:item];
+			if (plist) {
+				if (!plist[@"defaultImage"] || (plist[@"appearanceAware"] && !plist[@"darkImage"])) {
+					NSLog(@"[WallpaperLoader] Misconfigured bundle %@", plist[@"wallpaperType"]);
+				} else {
+					plist[@"name"] = item;
+					if (!plist[@"thumbnailImage"]) plist[@"thumbnailImage"] = plist[@"defaultImage"];
+					if ([plist[@"wallpaperType"] isEqual:@0]) {
+						[stillList addObject:[plist copy]];
+						[ok addObject:item];
+					} else if ([plist[@"wallpaperType"] isEqual:@1]) {
+						[liveList addObject:[plist copy]];
+						[ok addObject:item];
+					}
 				}
 			}
 		}
+		Dl_info selfInfo;
+		NSString *selfPath = (dladdr((void *)WLBaseDir, &selfInfo) && selfInfo.dli_fname) ? [NSString stringWithUTF8String:selfInfo.dli_fname] : @"?";
+		NSString *mark = [NSString stringWithFormat:@"loaded base=%@ still=%d live=%d bundles=[%@] self=%@ jbrootSym=%d", base, (int)stillList.count, (int)liveList.count, [ok componentsJoinedByString:@","], selfPath, dlsym(RTLD_DEFAULT, "jbroot") != NULL];
+		WLWriteDebug(mark);
 	}
-	NSString *mark = [NSString stringWithFormat:@"loaded base=%@ still=%d live=%d bundles=[%@]", base, (int)stillList.count, (int)liveList.count, [ok componentsJoinedByString:@","]];
-	[mark writeToFile:@"/tmp/WallpaperLoader_loaded.txt" atomically:YES encoding:NSUTF8StringEncoding error:nil];
 }
