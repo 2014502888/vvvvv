@@ -6,11 +6,22 @@
 #import <string.h>
 #import <mach-o/dyld.h>
 #import <objc/runtime.h>
+#import <stdio.h>
 #import "Tweak.h"
 
 static BOOL addLiveWallpapers = NO;
 static NSMutableArray *stillList;
 static NSMutableArray *liveList;
+
+static void WLAppendLog(NSString *text) {
+	const char *p = [text fileSystemRepresentation];
+	if (!p) return;
+	FILE *f = fopen("/var/mobile/Library/Preferences/WL_calls.txt", "a");
+	if (!f) return;
+	fputs(p, f);
+	fputc('\n', f);
+	fclose(f);
+}
 
 static void WLWriteDebug(NSString *text) {
 	NSLog(@"[WallpaperLoader] %@", text);
@@ -247,7 +258,9 @@ static id wallpaperForTypeStyleAndIndex(enum WKWallpaperType type, enum WKWallpa
 	NSURL *fullsizeURL = [NSURL fileURLWithPath:[NSString stringWithFormat:@"%@/%@", path, image]];
 	if (type == Still) {
 		if ([[NSClassFromString(@"WKStillWallpaper") alloc] respondsToSelector:@selector(initWithIdentifier:name:thumbnailImageURL:fullsizeImageURL:renderedImageURL:)]) {
-			return [[NSClassFromString(@"WKStillWallpaper") alloc] initWithIdentifier:1234 name:name thumbnailImageURL:thumbnailURL fullsizeImageURL:fullsizeURL renderedImageURL:nil];
+			id _sw = [[NSClassFromString(@"WKStillWallpaper") alloc] initWithIdentifier:1234 name:name thumbnailImageURL:thumbnailURL fullsizeImageURL:fullsizeURL renderedImageURL:nil];
+			WLAppendLog([NSString stringWithFormat:@"makeStill name=%@ thumb=%@ full=%@ -> %@", name, thumbnailURL, fullsizeURL, _sw]);
+			return _sw;
 		}
 		return [[NSClassFromString(@"WKStillWallpaper") alloc] initWithIdentifier:1234 name:name thumbnailImageURL:thumbnailURL fullsizeImageURL:fullsizeURL];
 	} else if (type == Live) {
@@ -283,12 +296,15 @@ static WKWallpaperBundle *WLCustomBundleForIdentifier(long long identifier) {
 // Load custom bundles
 %hook WKWallpaperBundleCollection
 - (long long)numberOfItems {
+	long long _o = %orig;
+	long long _r = _o;
 	if (self.wallpaperType == 0) {
-		return %orig + [stillList count];
+		_r = _o + [stillList count];
 	} else if (self.wallpaperType == 1) {
-		return %orig + [liveList count];
+		_r = _o + [liveList count];
 	}
-	return %orig;
+	WLAppendLog([NSString stringWithFormat:@"collection numberOfItems self=%p type=%llu orig=%lld ret=%lld", self, self.wallpaperType, _o, _r]);
+	return _r;
 }
 - (NSMutableArray *)_wallpaperBundles {
 	return %orig;
@@ -297,20 +313,24 @@ static WKWallpaperBundle *WLCustomBundleForIdentifier(long long identifier) {
 	if (self.wallpaperType == 0) {
 		for (int i = 1; i <= [stillList count]; i++) {
 			if (index == [self numberOfItems] - [stillList count] + i - 1) {
+				WLAppendLog([NSString stringWithFormat:@"collection bundleAtIndex idx=%llu -> CUSTOM tag=%d type=0", index, i]);
 				return WLCustomBundleForTag(i, self.wallpaperType);
 			}
 		}
 	} else if (self.wallpaperType == 1) {
 		for (int i = 1; i <= [liveList count]; i++) {
 			if (index == [self numberOfItems] - [liveList count] + i - 1) {
+				WLAppendLog([NSString stringWithFormat:@"collection bundleAtIndex idx=%llu -> CUSTOM tag=%d type=1", index, i]);
 				return WLCustomBundleForTag(i, self.wallpaperType);
 			}
 		}
 	}
+	WLAppendLog([NSString stringWithFormat:@"collection bundleAtIndex idx=%llu -> %orig type=%llu", index, self.wallpaperType]);
 	return %orig;
 }
 - (id)wallpaperBundleWithIdentifier:(long long)identifier {
 	WKWallpaperBundle *b = WLCustomBundleForIdentifier(identifier);
+	WLAppendLog([NSString stringWithFormat:@"collection bundleWithIdentifier=%lld -> %@", identifier, b ? @"CUSTOM" : @"%orig"]);
 	return b ?: %orig;
 }
 %end
@@ -385,8 +405,10 @@ static WKWallpaperBundle *WLCustomBundleForIdentifier(long long identifier) {
 - (NSMutableDictionary *)_defaultAppearanceWallpapers {
 	NSInteger idx = [self.loadTag intValue] - 1;
 	if ([self.loadTag intValue] > 0 && [self.wallpaperType isEqual:@0]) {
+		WLAppendLog([NSString stringWithFormat:@"bundle _defaultAppearanceWallpapers self=%p tag=%ld", self, (long)[self.loadTag integerValue]]);
 		return [@{@"WKWallpaperLocationCoverSheet": wallpaperForTypeStyleAndIndex(Still, Default, idx)} mutableCopy];
 	} else if ([self.loadTag intValue] > 0 && [self.wallpaperType isEqual:@1]) {
+		WLAppendLog([NSString stringWithFormat:@"bundle _defaultAppearanceWallpapers self=%p tag=%ld", self, (long)[self.loadTag integerValue]]);
 		return [@{@"WKWallpaperLocationCoverSheet": wallpaperForTypeStyleAndIndex(Live, Default, idx)} mutableCopy];
 	}
 	return %orig;
@@ -394,14 +416,17 @@ static WKWallpaperBundle *WLCustomBundleForIdentifier(long long identifier) {
 - (NSMutableDictionary *)_darkAppearanceWallpapers {
 	NSInteger idx = [self.loadTag intValue] - 1;
 	if ([self.loadTag intValue] > 0 && [self.wallpaperType isEqual:@0]) {
+		WLAppendLog([NSString stringWithFormat:@"bundle _darkAppearanceWallpapers self=%p tag=%ld", self, (long)[self.loadTag integerValue]]);
 		return [@{@"WKWallpaperLocationCoverSheet": wallpaperForTypeStyleAndIndex(Still, Dark, idx)} mutableCopy];
 	} else if ([self.loadTag intValue] > 0 && [self.wallpaperType isEqual:@1]) {
+		WLAppendLog([NSString stringWithFormat:@"bundle _darkAppearanceWallpapers self=%p tag=%ld", self, (long)[self.loadTag integerValue]]);
 		return [@{@"WKWallpaperLocationCoverSheet": wallpaperForTypeStyleAndIndex(Live, Dark, idx)} mutableCopy];
 	}
 	return %orig;
 }
 - (id)fileBasedWallpaperForLocation:(id)location andAppearance:(id)appearance {
 	NSInteger idx = [self.loadTag intValue] - 1;
+	if ([self.loadTag intValue] > 0) WLAppendLog([NSString stringWithFormat:@"bundle fileBased loc=%@ appearance=%@ self=%p tag=%ld type=%@", location, appearance, self, (long)[self.loadTag integerValue], self.wallpaperType]);
 	if ([self.loadTag intValue] > 0 && [self.wallpaperType isEqual:@0]) {
 		return wallpaperForTypeStyleAndIndex(Still, [appearance isEqualToString:@"dark"] ? Dark : Default, idx);
 	} else if ([self.loadTag intValue] > 0 && [self.wallpaperType isEqual:@1]) {
@@ -459,6 +484,11 @@ static WKWallpaperBundle *WLCustomBundleForIdentifier(long long identifier) {
 
 // Fixes stupid crashes
 %hook WKStillWallpaper
+- (id)initWithIdentifier:(unsigned long long)arg1 name:(id)arg2 thumbnailImageURL:(id)arg3 fullsizeImageURL:(id)arg4 renderedImageURL:(id)arg5 {
+	id r = %orig;
+	WLAppendLog([NSString stringWithFormat:@"WKStillWallpaper init id=%llu name=%@ thumb=%@ full=%@ rendered=%@ -> %@", arg1, arg2, arg3, arg4, arg5, r]);
+	return r;
+}
 %new
 - (id)thumbnailImage {
 	return [[UIImage alloc] init];
@@ -481,6 +511,8 @@ static WKWallpaperBundle *WLCustomBundleForIdentifier(long long identifier) {
 
 %ctor {
 	@autoreleasepool {
+		FILE *cf = fopen("/var/mobile/Library/Preferences/WL_calls.txt", "w");
+		if (cf) { fputs("=== ctor ===\n", cf); fclose(cf); }
 		stillList = [[NSMutableArray alloc] init];
 		liveList = [[NSMutableArray alloc] init];
 		NSString *base = WLBaseDir();
