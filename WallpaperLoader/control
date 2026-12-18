@@ -1,9 +1,9 @@
 Package: wallpaperloader
 Name: WallpaperLoader
 Depends: mobilesubstrate, firmware (>= 13.0)
-Version: 1.0.2
+Version: 1.1.0
 Architecture: iphoneos-arm64e
-Description: Add more default wallpapers! (iOS 15 rootless adapted)
+Description: Add more default wallpapers! (iOS 15 rootless / iOS 16.5 WallpaperKit adapted)
 Maintainer: Skitty
 Author: Skitty
 Section: Tweaks
