@@ -1,7 +1,7 @@
 Package: wallpaperloader
 Name: WallpaperLoader
 Depends: mobilesubstrate, firmware (>= 13.0)
-Version: 1.1.1
+Version: 1.1.2
 Architecture: iphoneos-arm64e
 Description: Add more default wallpapers! (RootHide jbroot layout, iOS 15 + iOS 16.5 WallpaperKit)
 Maintainer: Skitty
