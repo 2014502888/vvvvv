@@ -8,3 +8,7 @@ ToneWallpaper/packages/
 ToneWallpaper16/.theos/
 ToneWallpaper16/build/
 ToneWallpaper16/packages/
+DerivedData/
+*.xcuserstate
+xcuserdata/
+WARPQR.xcodeproj/
