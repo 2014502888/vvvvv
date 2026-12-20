@@ -6,7 +6,7 @@
 #import <string.h>
 #import <math.h>
 
-// iOS 16.5 WallpaperKit 新版壁纸选择器（收藏）适配
+// ToneWallpaper16（浅深壁纸 iOS 16.5 组件）- WallpaperKit 新版壁纸选择器（收藏）适配
 
 @interface WKWallpaperBundle : NSObject
 @end
@@ -85,7 +85,7 @@ static NSArray *WLBundleDirs(NSString *base) {
 
 static NSString *WLBaseDir(void) {
     NSMutableArray *cands = [NSMutableArray array];
-    NSString *tr = WLJbrootTranslate(@"/Library/WallpaperLoader");
+    NSString *tr = WLJbrootTranslate(@"/Library/ToneWallpaper");
     if (tr) [cands addObject:tr];
     Dl_info info;
     if (dladdr((void *)WLBaseDir, &info) && info.dli_fname) {
@@ -94,7 +94,7 @@ static NSString *WLBaseDir(void) {
             NSRange r = [selfPath rangeOfString:sep];
             if (r.location != NSNotFound) {
                 NSString *root = [selfPath substringToIndex:r.location];
-                [cands addObject:[root stringByAppendingString:@"/Library/WallpaperLoader"]];
+                [cands addObject:[root stringByAppendingString:@"/Library/ToneWallpaper"]];
             }
         }
     }
@@ -103,15 +103,15 @@ static NSString *WLBaseDir(void) {
         NSArray *ents = [fm contentsOfDirectoryAtPath:appDir error:nil];
         for (NSString *e in ents) {
             if (![e hasPrefix:@".jbroot-"]) continue;
-            [cands addObject:[NSString stringWithFormat:@"%@/%@/Library/WallpaperLoader", appDir, e]];
+            [cands addObject:[NSString stringWithFormat:@"%@/%@/Library/ToneWallpaper", appDir, e]];
         }
     }
-    [cands addObject:@"/var/jb/Library/WallpaperLoader"];
-    [cands addObject:@"/Library/WallpaperLoader"];
+    [cands addObject:@"/var/jb/Library/ToneWallpaper"];
+    [cands addObject:@"/Library/ToneWallpaper"];
     for (NSString *c in cands) {
         if (WLBundleDirs(c).count > 0) return c;
     }
-    return tr ?: @"/Library/WallpaperLoader";
+    return tr ?: @"/Library/ToneWallpaper";
 }
 
 static void WLSetupItems(void) {
@@ -222,7 +222,7 @@ static NSArray *WLCollections(id mgr) {
             [gBundles addObject:b];
             NSArray *arr = @[b];
             NSDictionary *it = gItems[i];
-            NSString *cid = [NSString stringWithFormat:@"WL16-CUSTOM-%lld", (long long)(9100001 + i)];
+            NSString *cid = [NSString stringWithFormat:@"TW16-CUSTOM-%lld", (long long)(9100001 + i)];
             id col = ((id(*)(id,SEL,id,id,id,BOOL,id,id))objc_msgSend)(
                 [colCls alloc],
                 sel_registerName("initWithWallpaperCollectionIdentifier:displayName:previewWallpaperRepresenting:wallpapersShareBaseAppearance:wallpaperRepresentingCollection:downloadManager:"),
@@ -285,7 +285,7 @@ static NSDictionary *WLMake165Plist(NSInteger t) {
         @"version": @1,
         @"identifier": @(9100001 + t),
         @"name": it[@"name"],
-        @"family": @"WallpaperLoader",
+        @"family": @"ToneWallpaper",
         @"logicalScreenClass": @"430w-932h@3x~iphone",
         @"appearanceAware": @(aa),
         @"assets": assets,
@@ -310,7 +310,7 @@ static NSDictionary *WLMake165Plist(NSInteger t) {
 }
 - (NSString *)family {
     NSInteger t = WLTagOf(self);
-    if (t >= 0) return @"WallpaperLoader";
+    if (t >= 0) return @"ToneWallpaper";
     return %orig;
 }
 - (long long)version {
@@ -408,7 +408,7 @@ static NSDictionary *WLMake165Plist(NSInteger t) {
     if (t >= 0 && t < (NSInteger)gItems.count) {
         NSString *src = [gItems[t][@"dir"] path];
         NSString *dpath = [dst path];
-        NSString *subName = [NSString stringWithFormat:@"%lld.WallpaperLoader-430w-932h@3x~iphone.wallpaper", (long long)(9100001 + t)];
+        NSString *subName = [NSString stringWithFormat:@"%lld.ToneWallpaper-430w-932h@3x~iphone.wallpaper", (long long)(9100001 + t)];
         NSString *sub = [dpath stringByAppendingPathComponent:subName];
         NSFileManager *fm = [NSFileManager defaultManager];
         [fm createDirectoryAtPath:sub withIntermediateDirectories:YES attributes:nil error:NULL];

@@ -2,6 +2,9 @@
 .theos/
 build/
 packages/
-WallpaperLoader/.theos/
-WallpaperLoader/build/
-WallpaperLoader/packages/
+ToneWallpaper/.theos/
+ToneWallpaper/build/
+ToneWallpaper/packages/
+ToneWallpaper16/.theos/
+ToneWallpaper16/build/
+ToneWallpaper16/packages/

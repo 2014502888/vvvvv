@@ -1,4 +1,4 @@
-// WallpaperLoader Headers
+// ToneWallpaper Headers
 enum WKWallpaperType {
 	Still,
 	Live

@@ -1,11 +1,11 @@
-name: Build WallpaperLoader deb
+name: Build ToneWallpaper deb
 
 on:
   push:
     branches: [ main, master ]
     paths:
-      - 'WallpaperLoader/**'
-      - 'WallpaperLoader16/**'
+      - 'ToneWallpaper/**'
+      - 'ToneWallpaper16/**'
       - '.github/workflows/wallpaper.yml'
   workflow_dispatch:
 
@@ -48,7 +48,7 @@ jobs:
           ls -la "$THEOS_DIR/sdks"
 
       - name: Build rootless deb (arm64 + arm64e)
-        working-directory: WallpaperLoader
+        working-directory: ToneWallpaper
         run: |
           set -o pipefail
           make package FINALPACKAGE=1 2>&1 | tee build_log.txt
@@ -57,7 +57,7 @@ jobs:
           echo "======================="
 
       - name: Build iOS 16.5 WallpaperKit adapter (arm64 + arm64e)
-        working-directory: WallpaperLoader16
+        working-directory: ToneWallpaper16
         run: |
           set -o pipefail
           make package FINALPACKAGE=1 2>&1 | tee build_log.txt
@@ -73,29 +73,29 @@ jobs:
       # 真实注入目录是 <jbroot>/usr/lib/TweakInject（即 /Library/MobileSubstrate/DynamicLibraries），
       # var/jb 在设备上是不存在的死路径，放进去 dylib 永远不会被加载。
       - name: Repack deb for RootHide (jbroot-relative) with Architecture iphoneos-arm64e
-        working-directory: WallpaperLoader
+        working-directory: ToneWallpaper
         run: |
           set -e
           src=$(ls packages/*.deb | head -1)
           echo "built package: $src"
-          rm -rf /tmp/wl_deb /tmp/wl16_deb
-          dpkg-deb -R "$src" /tmp/wl_deb
-          dpkg-deb -x ../WallpaperLoader16/packages/*.deb /tmp/wl16_deb
+          rm -rf /tmp/tw_deb /tmp/tw16_deb
+          dpkg-deb -R "$src" /tmp/tw_deb
+          dpkg-deb -x ../ToneWallpaper16/packages/*.deb /tmp/tw16_deb
           echo "--- original layout ---"
-          find /tmp/wl_deb -type f | sed "s|/tmp/wl_deb||"
-          cp /tmp/wl16_deb/var/jb/Library/MobileSubstrate/DynamicLibraries/WallpaperLoader16.dylib \
-             /tmp/wl16_deb/var/jb/Library/MobileSubstrate/DynamicLibraries/WallpaperLoader16.plist \
-             /tmp/wl_deb/var/jb/Library/MobileSubstrate/DynamicLibraries/
+          find /tmp/tw_deb -type f | sed "s|/tmp/tw_deb||"
+          cp /tmp/tw16_deb/var/jb/Library/MobileSubstrate/DynamicLibraries/ToneWallpaper16.dylib \
+             /tmp/tw16_deb/var/jb/Library/MobileSubstrate/DynamicLibraries/ToneWallpaper16.plist \
+             /tmp/tw_deb/var/jb/Library/MobileSubstrate/DynamicLibraries/
           # 去掉 Theos rootless 的 var/jb 前缀 -> jbroot 相对布局
-          rm -rf /tmp/wl_deb/Library
-          mv /tmp/wl_deb/var/jb/Library /tmp/wl_deb/Library
-          rm -rf /tmp/wl_deb/var /tmp/wl16_deb
+          rm -rf /tmp/tw_deb/Library
+          mv /tmp/tw_deb/var/jb/Library /tmp/tw_deb/Library
+          rm -rf /tmp/tw_deb/var /tmp/tw16_deb
           echo "--- RootHide layout ---"
-          find /tmp/wl_deb -type f | sed "s|/tmp/wl_deb||" | head -40
-          perl -pi -e 's/^Architecture: .*/Architecture: iphoneos-arm64e/' /tmp/wl_deb/DEBIAN/control
-          grep -E '^(Package|Version|Architecture):' /tmp/wl_deb/DEBIAN/control
-          for dylib in /tmp/wl_deb/Library/MobileSubstrate/DynamicLibraries/WallpaperLoader.dylib \
-                       /tmp/wl_deb/Library/MobileSubstrate/DynamicLibraries/WallpaperLoader16.dylib; do
+          find /tmp/tw_deb -type f | sed "s|/tmp/tw_deb||" | head -40
+          perl -pi -e 's/^Architecture: .*/Architecture: iphoneos-arm64e/' /tmp/tw_deb/DEBIAN/control
+          grep -E '^(Package|Version|Architecture):' /tmp/tw_deb/DEBIAN/control
+          for dylib in /tmp/tw_deb/Library/MobileSubstrate/DynamicLibraries/ToneWallpaper.dylib \
+                       /tmp/tw_deb/Library/MobileSubstrate/DynamicLibraries/ToneWallpaper16.dylib; do
             ls -la "$dylib"
             info=$(lipo -info "$dylib")
             echo "$info"
@@ -104,24 +104,24 @@ jobs:
             ldid -Hsha256 -S "$dylib"
             ldid -h "$dylib" | head -20
           done
-          pkg=$(awk '/^Package:/{print $2}' /tmp/wl_deb/DEBIAN/control)
-          ver=$(awk '/^Version:/{print $2}' /tmp/wl_deb/DEBIAN/control)
+          pkg=$(awk '/^Package:/{print $2}' /tmp/tw_deb/DEBIAN/control)
+          ver=$(awk '/^Version:/{print $2}' /tmp/tw_deb/DEBIAN/control)
           rm -f packages/*.deb
-          dpkg-deb -b /tmp/wl_deb "packages/${pkg}_${ver}_iphoneos-arm64e.deb"
+          dpkg-deb -b /tmp/tw_deb "packages/${pkg}_${ver}_iphoneos-arm64e.deb"
           ls -la packages/
 
       - name: Upload build log on failure
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: wallpaper-build-log
+          name: tonewallpaper-build-log
           path: |
-            WallpaperLoader/build_log.txt
-            WallpaperLoader16/build_log.txt
+            ToneWallpaper/build_log.txt
+            ToneWallpaper16/build_log.txt
           retention-days: 7
 
       - name: List deb package
-        working-directory: WallpaperLoader
+        working-directory: ToneWallpaper
         run: |
           ls -la packages/
           for d in packages/*.deb; do dpkg-deb -c "$d"; done
@@ -129,7 +129,7 @@ jobs:
       - name: Upload deb artifact
         uses: actions/upload-artifact@v4
         with:
-          name: WallpaperLoader-deb
-          path: WallpaperLoader/packages/*.deb
+          name: ToneWallpaper-deb
+          path: ToneWallpaper/packages/*.deb
           if-no-files-found: error
           retention-days: 30

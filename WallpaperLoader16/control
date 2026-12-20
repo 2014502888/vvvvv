@@ -1,9 +1,0 @@
-Package: wallpaperloader16
-Name: WallpaperLoader16
-Depends: mobilesubstrate, firmware (>= 15.0)
-Version: 1.1.0
-Architecture: iphoneos-arm64e
-Description: iOS 16.5 WallpaperKit 收藏壁纸适配组件
-Maintainer: Skitty
-Author: Skitty
-Section: Tweaks

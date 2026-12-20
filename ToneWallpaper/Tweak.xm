@@ -1,4 +1,4 @@
-// WallpaperLoader - iOS 15 rootless 适配版
+// ToneWallpaper（浅深壁纸）- iOS 15 rootless 适配版
 // 基于 Skittyblock/WallpaperLoader（GPL-3.0），适配 RootHide rootless / iOS 15.0.2
 #import <UIKit/UIKit.h>
 #import <dlfcn.h>
@@ -86,7 +86,7 @@ static NSArray *WLBundleDirs(NSString *base) {
 // 1) libroothide / libroot 提供的 jbroot(const char *)（RootHide 隐根随机路径转换）
 // 2) 从自身 dylib 的加载路径反推 jbroot 根目录
 // 3) 扫描 /var/containers/Bundle/Application/.jbroot-* 目录
-// 4) 常规 rootless 路径 /var/jb/Library/WallpaperLoader、/Library/WallpaperLoader
+// 4) 常规 rootless 路径 /var/jb/Library/ToneWallpaper、/Library/ToneWallpaper
 static NSString *WLJbrootTranslate(NSString *path) {
 	static const char *(*jbroot_fn)(const char *) = NULL;
 	static BOOL tried = NO;
@@ -129,7 +129,7 @@ static NSString *WLBaseDir(void) {
 	NSMutableArray *candidates = [NSMutableArray array];
 
 	// 1) RootHide / rootless 的 jbroot 路径转换
-	NSString *translated = WLJbrootTranslate(@"/Library/WallpaperLoader");
+	NSString *translated = WLJbrootTranslate(@"/Library/ToneWallpaper");
 	if (translated) WLAddCand(candidates, [translated fileSystemRepresentation]);
 	// 2) 从自身 dylib 的加载路径反推 jbroot 根
 	Dl_info info;
@@ -140,7 +140,7 @@ static NSString *WLBaseDir(void) {
 			NSRange r = [selfPath rangeOfString:sep];
 			if (r.location != NSNotFound) {
 				NSString *root = [selfPath substringToIndex:r.location];
-				NSString *cand = [root stringByAppendingString:@"/Library/WallpaperLoader"];
+				NSString *cand = [root stringByAppendingString:@"/Library/ToneWallpaper"];
 				WLAddCand(candidates, [cand fileSystemRepresentation]);
 			}
 		}
@@ -164,13 +164,13 @@ static NSString *WLBaseDir(void) {
 		}
 		for (NSString *e in ents) {
 			if (![e hasPrefix:@".jbroot-"]) continue;
-			NSString *cand = [NSString stringWithFormat:@"%@/%@/Library/WallpaperLoader", appDir, e];
+			NSString *cand = [NSString stringWithFormat:@"%@/%@/Library/ToneWallpaper", appDir, e];
 			WLAddCand(candidates, [cand fileSystemRepresentation]);
 		}
 	}
 	// 4) 常规 rootless 路径
-	WLAddCand(candidates, "/var/jb/Library/WallpaperLoader");
-	WLAddCand(candidates, "/Library/WallpaperLoader");
+	WLAddCand(candidates, "/var/jb/Library/ToneWallpaper");
+	WLAddCand(candidates, "/Library/ToneWallpaper");
 
 	for (NSString *c in candidates) {
 		if (WLBundleDirs(c).count > 0) {
@@ -178,7 +178,7 @@ static NSString *WLBaseDir(void) {
 			return base;
 		}
 	}
-	base = [translated copy] ?: @"/Library/WallpaperLoader";
+	base = [translated copy] ?: @"/Library/ToneWallpaper";
 	return base;
 }
 
@@ -243,15 +243,15 @@ static id wallpaperForTypeStyleAndIndex(enum WKWallpaperType type, enum WKWallpa
 	if ([[NSFileManager defaultManager] fileExistsAtPath:[NSString stringWithFormat:@"%@/%@", path, newFile]]) {
 		image = newFile;
 	} else if (![data[@"autoResize"] isEqual:@(NO)]) { // If it doesn't, attempt to create one at a temporary path
-		if ([[NSFileManager defaultManager] fileExistsAtPath:[NSString stringWithFormat:@"/tmp/WallpaperLoader/%@/%@", name, newFile]]) {
-			path = [NSString stringWithFormat:@"/tmp/WallpaperLoader/%@", name];
+		if ([[NSFileManager defaultManager] fileExistsAtPath:[NSString stringWithFormat:@"/tmp/ToneWallpaper/%@/%@", name, newFile]]) {
+			path = [NSString stringWithFormat:@"/tmp/ToneWallpaper/%@", name];
 			image = newFile;
 		} else {
 			CGFloat size = wallpaperSizeForScreenSize([UIScreen mainScreen].nativeBounds.size);
 			if (size) {
 				UIImage *currentImage = [UIImage imageWithContentsOfFile:[NSString stringWithFormat:@"%@/%@", path, image]];
 				if (currentImage.size.height > 0) {
-					path = [NSString stringWithFormat:@"/tmp/WallpaperLoader/%@", name];
+					path = [NSString stringWithFormat:@"/tmp/ToneWallpaper/%@", name];
 					CGSize newSize = CGSizeMake(currentImage.size.width * (size / currentImage.size.height), size);
 					UIGraphicsBeginImageContext(newSize);
 					[currentImage drawInRect:CGRectMake(0, 0, newSize.width, newSize.height)];
@@ -332,7 +332,7 @@ static id wallpaperForTypeStyleAndIndex(enum WKWallpaperType type, enum WKWallpa
 }
 - (NSString *)family {
 	if ([self.loadTag intValue] > 0) {
-		return @"WallpaperLoader";
+		return @"ToneWallpaper";
 	}
 	return %orig;
 }
@@ -350,7 +350,7 @@ static id wallpaperForTypeStyleAndIndex(enum WKWallpaperType type, enum WKWallpa
 }
 - (NSString *)identifierString {
 	if ([self.loadTag intValue] > 0) {
-		return [NSString stringWithFormat:@"WallpaperLoader-%lld", WLCustomIdentifier([self.wallpaperType unsignedLongLongValue], [self.loadTag longLongValue])];
+		return [NSString stringWithFormat:@"ToneWallpaper-%lld", WLCustomIdentifier([self.wallpaperType unsignedLongLongValue], [self.loadTag longLongValue])];
 	}
 	return %orig;
 }

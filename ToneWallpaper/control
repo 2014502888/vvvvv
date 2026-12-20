@@ -1,0 +1,11 @@
+Package: com.chinapost.tonewallpaper
+Name: 浅深壁纸
+Depends: mobilesubstrate, firmware (>= 15.0)
+Version: 1.2.0
+Architecture: iphoneos-arm64e
+Description: 浅深壁纸：内置两套浅色/深色壁纸（壁纸1 彩云白日·金光红霞，壁纸2 云海彩虹·金光红霞），支持 iOS 15 与 iOS 16.5，可自行替换或新增壁纸。
+Maintainer: chinapost
+Author: chinapost
+Section: Tweaks
+Conflicts: wallpaperloader
+Replaces: wallpaperloader

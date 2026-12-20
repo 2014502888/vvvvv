@@ -1,0 +1,9 @@
+Package: com.chinapost.tonewallpaper16
+Name: ToneWallpaper16
+Depends: mobilesubstrate, firmware (>= 15.0)
+Version: 1.2.0
+Architecture: iphoneos-arm64e
+Description: 浅深壁纸 iOS 16.5 组件（WallpaperKit 收藏壁纸适配）
+Maintainer: chinapost
+Author: chinapost
+Section: Tweaks
