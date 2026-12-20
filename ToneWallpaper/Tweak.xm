@@ -44,7 +44,7 @@ static void WLAddCand(NSMutableArray *arr, const char *p) {
 	if (s.length && ![arr containsObject:s]) [arr addObject:s];
 }
 
-// 列出 base 下含 Wallpaper.plist 的子目录名
+// 列出 base 下含 ToneWallpaper.plist 的子目录名
 static NSArray *WLBundleDirs(NSString *base) {
 	if (!base.length) return @[];
 	NSMutableArray *res = [NSMutableArray array];
@@ -58,7 +58,7 @@ static NSArray *WLBundleDirs(NSString *base) {
 			if (!n || n[0] == '.') continue;
 			NSString *name = [NSString stringWithUTF8String:n];
 			if (!name || [seen containsObject:name]) continue;
-			NSString *pl = [NSString stringWithFormat:@"%@/%@/Wallpaper.plist", base, name];
+			NSString *pl = [NSString stringWithFormat:@"%@/%@/ToneWallpaper.plist", base, name];
 			if ([fm fileExistsAtPath:pl]) { [seen addObject:name]; [res addObject:name]; }
 		}
 		closedir(d);
@@ -67,7 +67,7 @@ static NSArray *WLBundleDirs(NSString *base) {
 		NSArray *sub = [fm subpathsOfDirectoryAtPath:base error:NULL];
 		for (NSString *s in sub) {
 			if ([seen containsObject:s]) continue;
-			NSString *pl = [NSString stringWithFormat:@"%@/%@/Wallpaper.plist", base, s];
+			NSString *pl = [NSString stringWithFormat:@"%@/%@/ToneWallpaper.plist", base, s];
 			if ([fm fileExistsAtPath:pl]) { [seen addObject:s]; [res addObject:s]; }
 		}
 	}
@@ -75,7 +75,7 @@ static NSArray *WLBundleDirs(NSString *base) {
 		for (int i = 1; i <= 20; i++) {
 			NSString *name = [NSString stringWithFormat:@"壁纸%d", i];
 			if ([seen containsObject:name]) continue;
-			NSString *pl = [NSString stringWithFormat:@"%@/%@/Wallpaper.plist", base, name];
+			NSString *pl = [NSString stringWithFormat:@"%@/%@/ToneWallpaper.plist", base, name];
 			if ([fm fileExistsAtPath:pl]) { [seen addObject:name]; [res addObject:name]; }
 		}
 	}
@@ -492,7 +492,7 @@ static id wallpaperForTypeStyleAndIndex(enum WKWallpaperType type, enum WKWallpa
 		NSString *base = WLBaseDir();
 		NSArray *items = WLBundleDirs(base);
 		for (NSString *item in items) {
-			NSDictionary *raw = [NSDictionary dictionaryWithContentsOfFile:[NSString stringWithFormat:@"%@/%@/Wallpaper.plist", base, item]];
+			NSDictionary *raw = [NSDictionary dictionaryWithContentsOfFile:[NSString stringWithFormat:@"%@/%@/ToneWallpaper.plist", base, item]];
 			if (!raw) continue;
 			NSMutableDictionary *plist = [raw mutableCopy];
 			if (!plist) continue;

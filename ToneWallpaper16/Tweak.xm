@@ -75,7 +75,7 @@ static NSArray *WLBundleDirs(NSString *base) {
             if (!n || n[0] == '.') continue;
             NSString *name = [NSString stringWithUTF8String:n];
             if (!name) continue;
-            NSString *pl = [NSString stringWithFormat:@"%@/%@/Wallpaper.plist", base, name];
+            NSString *pl = [NSString stringWithFormat:@"%@/%@/ToneWallpaper.plist", base, name];
             if ([fm fileExistsAtPath:pl]) [res addObject:name];
         }
         closedir(d);
@@ -122,7 +122,7 @@ static void WLSetupItems(void) {
     NSArray *dirs = WLBundleDirs(base);
     for (NSString *name in dirs) {
         NSString *dir = [NSString stringWithFormat:@"%@/%@", base, name];
-        NSDictionary *pl = [NSDictionary dictionaryWithContentsOfFile:[NSString stringWithFormat:@"%@/Wallpaper.plist", dir]];
+        NSDictionary *pl = [NSDictionary dictionaryWithContentsOfFile:[NSString stringWithFormat:@"%@/ToneWallpaper.plist", dir]];
         if (![pl isKindOfClass:[NSDictionary class]]) continue;
         if (![pl[@"wallpaperType"] isEqual:@0]) continue;
         NSString *def = pl[@"defaultImage"];
@@ -425,7 +425,7 @@ static NSDictionary *WLMake165Plist(NSInteger t) {
         WLResizeFill165([sub stringByAppendingPathComponent:[it[@"light"] lastPathComponent]], 1290, 2796);
         WLResizeFill165([sub stringByAppendingPathComponent:[it[@"dark"] lastPathComponent]], 1290, 2796);
         NSDictionary *pl = WLMake165Plist(t);
-        if (pl) [pl writeToFile:[sub stringByAppendingPathComponent:@"Wallpaper.plist"] atomically:YES];
+        if (pl) [pl writeToFile:[sub stringByAppendingPathComponent:@"ToneWallpaper.plist"] atomically:YES];
         return [NSURL fileURLWithPath:sub isDirectory:YES];
     }
     return %orig;
