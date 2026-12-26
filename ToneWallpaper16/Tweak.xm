@@ -415,6 +415,7 @@ static NSDictionary *WLMake165Plist(NSInteger t) {
         NSArray *ents = [fm contentsOfDirectoryAtPath:src error:NULL];
         BOOL ok = YES;
         for (NSString *e in ents) {
+            if ([e isEqualToString:@"ToneWallpaper.plist"]) continue;
             NSString *sp = [src stringByAppendingPathComponent:e];
             NSString *dp = [sub stringByAppendingPathComponent:e];
             [fm removeItemAtPath:dp error:NULL];
@@ -425,7 +426,7 @@ static NSDictionary *WLMake165Plist(NSInteger t) {
         WLResizeFill165([sub stringByAppendingPathComponent:[it[@"light"] lastPathComponent]], 1290, 2796);
         WLResizeFill165([sub stringByAppendingPathComponent:[it[@"dark"] lastPathComponent]], 1290, 2796);
         NSDictionary *pl = WLMake165Plist(t);
-        if (pl) [pl writeToFile:[sub stringByAppendingPathComponent:@"ToneWallpaper.plist"] atomically:YES];
+        if (pl) [pl writeToFile:[sub stringByAppendingPathComponent:@"Wallpaper.plist"] atomically:YES];
         return [NSURL fileURLWithPath:sub isDirectory:YES];
     }
     return %orig;
